@@ -18,6 +18,7 @@ export interface FitCalculationInput {
   positionsToHire?: number | null;
   totalInvitedToInterview?: number | null;
   isPaymentVerified?: boolean;
+  isUnavailableListing?: boolean;
   postedDate?: Date | string | null;
   excludedCountries?: string[];
   targetCountries?: string[];
@@ -295,7 +296,14 @@ export class FitCalculatorService {
       capReason = capReason || 'OFF_NICHE: Sin coincidencia con las expresiones activas del motor';
     }
 
-    // 7.1 Techo Estricto por Antigüedad / TTL de la Vacante o Posición Cubierta
+    // 7.1 Techo Estricto por Antigüedad / TTL de la Vacante, No Disponible o Posición Cubierta
+    if (input.isUnavailableListing) {
+      overallScore = Math.min(20, overallScore);
+      isCapped = true;
+      capReason = capReason || 'EXPIRED_LISTING: Vacante ya no disponible públicamente en Upwork';
+      drags.push(capReason);
+    }
+
     if (
       input.totalHired != null &&
       input.positionsToHire != null &&

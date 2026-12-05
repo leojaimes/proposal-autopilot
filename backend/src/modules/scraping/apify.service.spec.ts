@@ -62,3 +62,58 @@ test('strips NOT clauses and boolean operators cleanly in runUpworkScraperWithMe
 
   assert.deepEqual(capturedInput.query, ['AI SaaS platform multi-tenant AI CTO']);
 });
+
+test('calls flash_mage/upwork in update_boolean mode with validated 18-19 digit job IDs, maxTotalChargeUsd, and returns items with usageTotalUsd', async () => {
+  const service = new ApifyService();
+  let capturedInput: any = null;
+  let capturedOptions: any = null;
+  (service as any).client = {
+    actor: () => ({
+      call: async (input: any, options?: any) => {
+        capturedInput = input;
+        capturedOptions = options;
+        return { id: 'jN7ksWpt9ETOVfhsR', status: 'SUCCEEDED', defaultDatasetId: 'ds-upd-1', usageTotalUsd: 0.001 };
+      },
+    }),
+    dataset: () => ({
+      listItems: async () => ({
+        items: [{ upwork_job_id: '2128260491415618194', type: 'detail', client_activity: { totalApplicants: 60 } }],
+      }),
+    }),
+  };
+
+  const result = await (service as any).runUpworkUpdateByIdsWithMeta(
+    ['2128260491415618194', 'armando-seed-022119', '2128260491415618194', 'li:123', '2128213940053464695'],
+    { maxTotalChargeUsd: 0.01 },
+  );
+
+  assert.equal(capturedInput.update_boolean, true);
+  assert.equal(capturedInput.authentication, 'no_authentication');
+  assert.deepEqual(capturedInput.update_job_ids, ['2128260491415618194', '2128213940053464695']);
+  assert.equal(capturedOptions?.maxTotalChargeUsd, 0.01);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.usageTotalUsd, 0.001);
+  assert.equal(result.runId, 'jN7ksWpt9ETOVfhsR');
+});
+
+test('returns empty result without calling Apify when no valid 18-19 digit job IDs remain', async () => {
+  const service = new ApifyService();
+  let actorCalled = false;
+  (service as any).client = {
+    actor: () => {
+      actorCalled = true;
+      throw new Error('Should not call Apify actor when no valid IDs exist');
+    },
+  };
+
+  const result = await service.runUpworkUpdateByIdsWithMeta([
+    'armando-seed-ux-022117504500077062245',
+    'li:401234567890123456',
+    '~022128267817227759892',
+    '12345',
+    '',
+  ]);
+
+  assert.equal(actorCalled, false);
+  assert.deepEqual(result, { items: [], usageTotalUsd: null, runId: null });
+});

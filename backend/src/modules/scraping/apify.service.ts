@@ -92,6 +92,38 @@ export class ApifyService {
   }
 
   /**
+   * Refresca vacantes específicas por IDs numéricos de 18-19 dígitos (modo update_boolean de flash_mage/upwork).
+   */
+  async runUpworkUpdateByIdsWithMeta(
+    jobIds: string[],
+    options?: { maxTotalChargeUsd?: number },
+  ): Promise<ApifyRunResult<RawApifyUpworkJob>> {
+    const validIds = Array.from(new Set(
+      (jobIds || []).map(id => String(id || '').trim()).filter(id => /^\d{18,19}$/.test(id)),
+    ));
+    if (validIds.length === 0) {
+      return { items: [], usageTotalUsd: null, runId: null };
+    }
+    const callOptions = options?.maxTotalChargeUsd != null
+      ? { maxTotalChargeUsd: options.maxTotalChargeUsd }
+      : undefined;
+    const run = await this.client.actor('flash_mage/upwork').call(
+      {
+        update_boolean: true,
+        update_job_ids: validIds,
+        authentication: 'no_authentication',
+      },
+      callOptions,
+    );
+    const { items } = await this.client.dataset(run.defaultDatasetId).listItems();
+    return {
+      items: items as unknown as RawApifyUpworkJob[],
+      usageTotalUsd: typeof run.usageTotalUsd === 'number' ? run.usageTotalUsd : null,
+      runId: run.id ?? null,
+    };
+  }
+
+  /**
    * Ejecuta el actor de extracción de empleos de LinkedIn (curious_coder/linkedin-jobs-scraper)
    */
   async runLinkedInScraper(

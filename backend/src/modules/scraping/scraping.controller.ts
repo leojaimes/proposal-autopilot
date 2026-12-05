@@ -24,6 +24,7 @@ import { TaxonomyClassificationEventsService } from './services/taxonomy-classif
 import { TaxonomyClassificationWorkService } from './services/taxonomy-classification-work.service';
 import { MarketRadarMatrixService } from './services/market-radar-matrix.service';
 import { ExcelExportService } from './services/excel-export.service';
+import { buildRefreshMergeOutcome, matchRefreshItemsToCandidates, selectUpworkRefreshCandidates } from './services/upwork-selective-refresh';
 import { PrismaService } from '../../core/database/prisma.service';
 import { TenantContextService } from '../../core/context/tenant-context.service';
 import { BudgetType, JobStatus, MarketRadarDecisionStatus, StrategicLane, FitTier } from '@prisma/client';
@@ -836,9 +837,22 @@ isActive: true,
       }
     }
 
-    // Decaimiento temporal ($0) sobre vacantes vigentes previas que no vinieron en este lote
+    // Refresco selectivo H9 en Upwork (máx 10 activas <=48h, presupuesto $0.02) + Decaimiento temporal ($0)
     if (activeProfile) {
       const processedIds = scoredCandidates.map((c) => c.jobPost.id);
+      if (!isLinkedIn && effectiveProvider === 'APIFY') {
+        const refreshSummary = await this.refreshRecentTopCandidates({
+          tenantId,
+          activeProfile,
+          scrapeConfig,
+          excludeIds: processedIds,
+          excludeExternalIds: new Set(scoredCandidates.map((c) => c.jobPost.externalUpworkId)),
+          baseCostUsd: costUsd,
+          batchRunId,
+        });
+        costUsd = refreshSummary.costUsd;
+        processedIds.push(...refreshSummary.refreshedJobIds);
+      }
       const staleCandidates = await this.prisma.jobPost.findMany({
         where: {
           tenantId,
@@ -878,6 +892,7 @@ isActive: true,
           positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
           totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
           isPaymentVerified: stale.isPaymentVerified,
+          isUnavailableListing: Boolean(raw._listingUnavailable),
           postedDate: stale.postedAtKnown ? stale.postedAt : undefined,
           targetCountries: scrapeConfig?.targetCountries || [],
           excludedCountries: scrapeConfig?.excludedCountries || [],
@@ -930,6 +945,81 @@ isActive: true,
     });
 
     this.logger.log(`[Batch ${batchRunId}] Pipeline finalizado exitosamente: ${highFitCount} High Fit, ${mediumFitCount} Medium Fit. Radar: ${snapshotResult.categories} categorías, ${snapshotResult.deletedSnapshots} snapshots vencidos purgados.`);
+  }
+
+  async refreshRecentTopCandidates(params: {
+    tenantId: string;
+    activeProfile: any;
+    scrapeConfig: any;
+    excludeIds: string[];
+    excludeExternalIds: Set<string>;
+    baseCostUsd: number | null;
+    batchRunId: string;
+  }): Promise<{ costUsd: number | null; refreshedJobIds: string[]; refreshedCount: number }> {
+    const cutoff48h = new Date(Date.now() - 48 * 3600_000);
+    const pool = await this.prisma.jobPost.findMany({
+      where: {
+        tenantId: params.tenantId,
+        id: { notIn: params.excludeIds },
+        status: { in: [JobStatus.NEEDS_REVIEW, JobStatus.APPROVED] },
+        postedAtKnown: true,
+        postedAt: { gte: cutoff48h },
+        fitEvaluations: { some: { positioningProfileId: params.activeProfile.id, fitTier: { in: [FitTier.HIGH, FitTier.MEDIUM] } } },
+      },
+      include: { fitEvaluations: { where: { positioningProfileId: params.activeProfile.id }, take: 1 } },
+    });
+    const selected = selectUpworkRefreshCandidates(
+      pool.map((j: any) => ({ ...j, fitTier: j.fitEvaluations?.[0]?.fitTier || 'LOW', overallScore: j.fitEvaluations?.[0]?.overallScore ?? 0 })),
+      { excludeExternalIds: params.excludeExternalIds, maxCandidates: 10 },
+    );
+    if (selected.length === 0) return { costUsd: params.baseCostUsd, refreshedJobIds: [], refreshedCount: 0 };
+
+    try {
+      const res = await this.apifyService.runUpworkUpdateByIdsWithMeta(selected.map(s => s.externalUpworkId), { maxTotalChargeUsd: 0.02 });
+      const nextCostUsd = res.usageTotalUsd != null ? Number(((params.baseCostUsd ?? 0) + res.usageTotalUsd).toFixed(6)) : params.baseCostUsd;
+      const matched = matchRefreshItemsToCandidates(selected, res.items || []);
+      const refreshedJobIds: string[] = [];
+
+      for (const { candidate, rawItem } of matched) {
+        const typeLower = String(rawItem?.type || '').trim().toLowerCase();
+        const hasBody = Boolean(String(rawItem?.title || rawItem?.job_title || rawItem?.job_detail || rawItem?.description || '').trim());
+        const normalized = typeLower !== 'not found' && hasBody ? this.apifyAdapter.normalizeRaw(rawItem) : undefined;
+        const outcome = buildRefreshMergeOutcome(candidate, rawItem, { normalized });
+        const updated = await this.prisma.jobPost.update({ where: { id: candidate.id }, data: outcome.jobUpdateData });
+        const raw = (updated.rawApifyPayload as any) || {};
+        const evaluation = this.fitCalculator.calculate({
+          title: updated.title,
+          description: updated.description || '',
+          skills: normalized?.skills || [],
+          activeQueries: params.scrapeConfig?.searchKeywords || params.activeProfile.searchKeywords || [],
+          taxonomy: { coreRoles: params.activeProfile.coreRoles, hybridRoles: params.activeProfile.hybridRoles, tangentialRoles: params.activeProfile.tangentialRoles, excludedRoles: params.activeProfile.excludedRoles },
+          weights: params.activeProfile.weightSkill != null ? { skill: params.activeProfile.weightSkill, ai: params.activeProfile.weightAi, client: params.activeProfile.weightClient, recency: params.activeProfile.weightRecency } : undefined,
+          clientTotalSpend: Number(updated.clientTotalSpend || 0),
+          clientRating: Number(updated.clientRating || 0),
+          clientCountry: updated.clientCountry || undefined,
+          clientHireRate: normalized?.clientHireRate,
+          proposalsCount: updated.proposalsCountKnown ? updated.proposalsCount : undefined,
+          totalHired: (raw.client_activity?.totalHired ?? raw.hires) != null ? Number(raw.client_activity?.totalHired ?? raw.hires) : undefined,
+          positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
+          totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
+          isPaymentVerified: updated.isPaymentVerified,
+          isUnavailableListing: outcome.isUnavailableListing,
+          postedDate: updated.postedAtKnown ? updated.postedAt : undefined,
+          targetCountries: params.scrapeConfig?.targetCountries || [],
+          excludedCountries: params.scrapeConfig?.excludedCountries || [],
+          geoFilterMode: (params.activeProfile.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
+        });
+        await this.prisma.fitEvaluation.updateMany({
+          where: { jobPostId: candidate.id, positioningProfileId: params.activeProfile.id },
+          data: { overallScore: evaluation.overallScore, fitTier: evaluation.fitTier as FitTier, recencyScore: evaluation.recencyScore, isCapped: evaluation.isCapped, capReason: evaluation.capReason, summaryRationale: evaluation.summaryRationale },
+        });
+        refreshedJobIds.push(candidate.id);
+      }
+      return { costUsd: nextCostUsd, refreshedJobIds, refreshedCount: matched.length };
+    } catch (err: any) {
+      this.logger.warn(`[Batch ${params.batchRunId}] Refresco selectivo omitido: ${err.message}`);
+      return { costUsd: params.baseCostUsd, refreshedJobIds: [], refreshedCount: 0 };
+    }
   }
 
   @Get('market-radar/health')
@@ -2576,6 +2666,7 @@ isActive: true,
           clientCountry: normalized.clientCountry || undefined,
           proposalsCount: normalized.proposalsCount,
           isPaymentVerified: normalized.isPaymentVerified,
+          isUnavailableListing: Boolean((job.rawApifyPayload as any)?._listingUnavailable),
           postedDate: normalized.postedAt,
           targetCountries: scrapeConfig?.targetCountries || [],
           excludedCountries: scrapeConfig?.excludedCountries || [],

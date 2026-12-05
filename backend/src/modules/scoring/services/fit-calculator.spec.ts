@@ -376,4 +376,24 @@ describe('Adversarial & Edge-Case Scoring Engine Suite - Deductive Model', () =>
     assert.equal(resultCity.isCapped, false);
     assert.ok(resultCity.overallScore >= 90, `Score con ciudad objetivo debe ser alto, obtenido: ${resultCity.overallScore}`);
   });
+
+  it('caps overallScore with EXPIRED_LISTING when isUnavailableListing is true', () => {
+    const result = fitCalculator.calculate({
+      title: 'Senior AI Product Design & Agentic Workflow Design Lead',
+      description: 'Lead AI product design, Figma design system and agentic workflows for our Series A startup.',
+      activeQueries: userActiveQueries,
+      clientCountry: 'United States',
+      clientTotalSpend: 85000,
+      clientRating: 5.0,
+      proposalsCount: 4,
+      isPaymentVerified: true,
+      postedDate: new Date(),
+      isUnavailableListing: true,
+    });
+
+    assert.equal(result.isCapped, true);
+    assert.equal(result.fitTier, 'LOW');
+    assert.ok(result.overallScore <= 20, `Score esperado <= 20, obtenido: ${result.overallScore}`);
+    assert.ok(result.capReason?.includes('EXPIRED_LISTING'));
+  });
 });

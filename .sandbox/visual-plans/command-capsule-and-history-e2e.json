@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "viewport": { "width": 1440, "height": 900 },
+  "maxDiffPixels": 1000000,
+  "stepTimeoutMs": 30000,
+  "scenarioTimeoutMs": 120000,
+  "scenarios": [
+    {
+      "id": "command-capsule-and-history-prod",
+      "profile": "nielsen",
+      "steps": [
+        { "action": "goto", "path": "/" },
+        { "action": "waitFor", "selector": "input[name='email']", "state": "visible", "timeoutMs": 20000 },
+        { "action": "fill", "selector": "input[name='email']", "valueFromEnv": "SANDBOX_LOGIN_EMAIL" },
+        { "action": "fill", "selector": "input[name='password']", "valueFromEnv": "SANDBOX_LOGIN_PASSWORD" },
+        { "action": "click", "selector": "button[type='submit']" },
+        { "action": "waitFor", "selector": "app-command-capsule button:has-text('Scrapear Upwork')", "state": "visible", "timeoutMs": 30000 },
+        { "action": "waitFor", "selector": "app-command-capsule button:has-text('Re-evaluar ($0)')", "state": "visible" },
+        { "action": "waitFor", "selector": "app-command-capsule span:has-text('SSE Ready')", "state": "visible" },
+        {
+          "action": "screenshot",
+          "id": "01-command-capsule-prod",
+          "checkpoint": "Floating command capsule rendered cleanly in production.",
+          "fullPage": false,
+          "captureOnly": true
+        },
+        { "action": "click", "selector": "app-command-capsule button:has-text('Histórico')" },
+        { "action": "waitFor", "selector": "app-scraping-history-drawer h2:has-text('Histórico de Scrapings')", "state": "visible", "timeoutMs": 15000 },
+        { "action": "waitFor", "selector": "app-scraping-history-drawer p:has-text('corridas')", "state": "visible", "timeoutMs": 15000 },
+        { "action": "waitFor", "selector": "app-scraping-history-drawer aside:has-text('N/D')", "state": "visible", "timeoutMs": 15000 },
+        {
+          "action": "screenshot",
+          "id": "02-scraping-history-drawer-prod",
+          "checkpoint": "Scraping history drawer displaying runs, duration, and cost.",
+          "fullPage": false,
+          "captureOnly": true
+        }
+      ]
+    }
+  ]
+}

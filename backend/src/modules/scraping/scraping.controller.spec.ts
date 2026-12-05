@@ -354,3 +354,82 @@ test('prioritizes active recent jobs over expired (>7d) or skipped jobs in getDa
   assert.equal(report[0].id, 'fresh-med');
   assert.equal(report[1].id, 'old-high');
 });
+
+test('refreshRecentTopCandidates refreshes eligible <=48h jobs without touching Proposals and handles detail + not-found + costUsd', async () => {
+  const now = new Date();
+  const h12Ago = new Date(now.getTime() - 12 * 3600_000);
+  const jobUpdates: any[] = [];
+  const fitUpdates: any[] = [];
+  let capturedMaxCharge: number | undefined;
+  let claudeCalled = false;
+
+  const detailJob = { id: 'j-det', externalUpworkId: '2128260491415618194', title: 'PM AI', description: 'Hands-on PM', status: 'NEEDS_REVIEW', proposalsCount: 5, proposalsCountKnown: true, isPaymentVerified: true, paymentVerificationKnown: true, postedAt: h12Ago, postedAtKnown: true, clientTotalSpend: 10000, clientRating: 4.9, clientCountry: 'United States', rawApifyPayload: { buyer: { location: { country: 'United States' } } }, fitEvaluations: [{ fitTier: 'HIGH', overallScore: 88 }] };
+  const missingJob = { id: 'j-nf', externalUpworkId: '2128267817227759892', title: 'UI/UX Prototype', description: 'Figma clean', status: 'NEEDS_REVIEW', proposalsCount: 4, proposalsCountKnown: true, isPaymentVerified: true, paymentVerificationKnown: true, postedAt: h12Ago, postedAtKnown: true, clientTotalSpend: 5000, clientRating: 5, clientCountry: 'United States', rawApifyPayload: { ontologySkills: [{ prefLabel: 'Figma' }] }, fitEvaluations: [{ fitTier: 'HIGH', overallScore: 90 }] };
+
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    logger: { log: () => {}, warn: () => {} },
+    apifyAdapter: { normalizeRaw: (raw: any) => ({ title: raw.title, description: raw.job_detail, budgetType: 'NOT_SHOWN', budgetFixed: null, hourlyMin: null, hourlyMax: null, clientCountry: 'United States', clientRating: 4.9, clientTotalSpend: 10000, proposalsCount: raw.client_activity?.totalApplicants ?? null, proposalsCountKnown: raw.client_activity?.totalApplicants != null, isPaymentVerified: true, paymentVerificationKnown: true, postedAt: h12Ago, postedAtKnown: true, skills: ['Figma'], clientHireRate: null, jobUrl: raw.link }) },
+    apifyService: { runUpworkUpdateByIdsWithMeta: async (ids: string[], opts: any) => { capturedMaxCharge = opts?.maxTotalChargeUsd; return { runId: 'upd-1', usageTotalUsd: 0.001, items: [{ upwork_job_id: '2128260491415618194', type: 'detail', title: 'PM AI', job_detail: 'Hands-on PM', publish_time: h12Ago.toISOString(), isPaymentMethodVerified: true, client_activity: { totalApplicants: 60 } }, { id: 0, upwork_job_id: '2128267817227759892', type: 'not found', title: '', job_detail: null, buyer: null }] }; } },
+    fitCalculator: { calculate: (inp: any) => ({ overallScore: inp.isUnavailableListing ? 20 : 65, fitTier: inp.isUnavailableListing ? 'LOW' : 'MEDIUM', recencyScore: 100, isCapped: Boolean(inp.isUnavailableListing), capReason: inp.isUnavailableListing ? 'EXPIRED_LISTING: unavailable' : null, summaryRationale: 'ok' }) },
+    claudeProposal: { generate: async () => { claudeCalled = true; throw new Error('Should not regenerate proposal'); } },
+    prisma: { jobPost: { findMany: async () => [detailJob, missingJob], update: async (args: any) => { jobUpdates.push(args); const base = args.where.id === 'j-det' ? detailJob : missingJob; return { ...base, ...args.data }; } }, fitEvaluation: { updateMany: async (args: any) => { fitUpdates.push(args); return { count: 1 }; } } },
+  }) as any;
+
+  const res = await controller.refreshRecentTopCandidates({ tenantId: 't-1', activeProfile: { id: 'p-1', geoFilterMode: 'WEIGHTED_PREFERENCE' }, scrapeConfig: { searchKeywords: ['AI PM'], targetCountries: [], excludedCountries: [] }, excludeIds: [], excludeExternalIds: new Set(), baseCostUsd: null, batchRunId: 'b-1' });
+
+  assert.equal(capturedMaxCharge, 0.02);
+  assert.equal(res.refreshedCount, 2);
+  assert.equal(res.costUsd, 0.001);
+  assert.equal(claudeCalled, false);
+  const nfUpdate = jobUpdates.find(u => u.where.id === 'j-nf');
+  assert.equal(nfUpdate.data.title, undefined);
+  assert.equal(nfUpdate.data.rawApifyPayload._listingUnavailable, true);
+  assert.ok(fitUpdates.some(f => f.where.jobPostId === 'j-nf' && f.data.capReason === 'EXPIRED_LISTING: unavailable'));
+});
+
+test('preserves baseCostUsd and completes safely without updating jobs when Apify selective refresh throws', async () => {
+  const now = new Date();
+  const h12Ago = new Date(now.getTime() - 12 * 3600_000);
+  let updateCalled = false;
+  let warnMsg = '';
+
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    logger: { log: () => {}, warn: (msg: string) => { warnMsg = msg; } },
+    apifyService: {
+      runUpworkUpdateByIdsWithMeta: async () => {
+        throw new Error('Apify 503 timeout');
+      },
+    },
+    prisma: {
+      jobPost: {
+        findMany: async () => [{
+          id: 'j-fail',
+          externalUpworkId: '2128260491415618194',
+          status: 'NEEDS_REVIEW',
+          postedAt: h12Ago,
+          postedAtKnown: true,
+          rawApifyPayload: {},
+          fitEvaluations: [{ fitTier: 'HIGH', overallScore: 88 }],
+        }],
+        update: async () => { updateCalled = true; return {}; },
+      },
+      fitEvaluation: { updateMany: async () => { updateCalled = true; return { count: 0 }; } },
+    },
+  }) as any;
+
+  const res = await controller.refreshRecentTopCandidates({
+    tenantId: 't-1',
+    activeProfile: { id: 'p-1' },
+    scrapeConfig: null,
+    excludeIds: [],
+    excludeExternalIds: new Set(),
+    baseCostUsd: 0.0425,
+    batchRunId: 'b-err',
+  });
+
+  assert.equal(res.costUsd, 0.0425);
+  assert.equal(res.refreshedCount, 0);
+  assert.deepEqual(res.refreshedJobIds, []);
+  assert.equal(updateCalled, false);
+  assert.ok(warnMsg.includes('Apify 503 timeout'));
+});
