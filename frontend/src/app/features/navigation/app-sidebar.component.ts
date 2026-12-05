@@ -11,11 +11,9 @@ import {
   LucideCompass,
   LucideUser,
   LucideSettings,
-  LucideRefreshCw,
   LucidePin,
   LucidePinOff,
   LucideLogOut,
-  LucideShield,
   LucideSparkles,
   LucideMapPin
 } from '@lucide/angular';
@@ -31,11 +29,9 @@ import {
     LucideCompass,
     LucideUser,
     LucideSettings,
-    LucideRefreshCw,
     LucidePin,
     LucidePinOff,
     LucideLogOut,
-    LucideShield,
     LucideSparkles,
     LucideMapPin
   ],
@@ -182,46 +178,6 @@ import {
             </button>
           }
         </nav>
-
-        <!-- ACCIONES RÁPIDAS (SCRAPE & RE-EVALUAR) -->
-        <div class="px-2 pt-2 pb-1 border-t border-white/[0.06] space-y-1">
-          <!-- SCRAPEAR SEGÚN PLATAFORMA ACTIVA (UPWORK / LINKEDIN) -->
-          <button
-            (click)="triggerCurrentPlatformScrape()"
-            [disabled]="report.isScrapingInProgress()"
-            [ngClass]="activeScrapePlatform() === 'LINKEDIN'
-              ? 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-400/30'
-              : 'bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border-cyan-400/30'"
-            class="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-xs font-bold border transition-all group disabled:opacity-50"
-            [title]="scrapeButtonLabel()">
-            @if (report.isScrapingInProgress()) {
-              <svg lucideRefreshCw class="w-4 h-4 shrink-0 animate-spin" [ngClass]="activeScrapePlatform() === 'LINKEDIN' ? 'text-sky-400' : 'text-cyan-400'"></svg>
-            } @else {
-              <svg lucideZap class="w-4 h-4 shrink-0 group-hover:scale-110 transition-transform" [ngClass]="activeScrapePlatform() === 'LINKEDIN' ? 'text-sky-400' : 'text-cyan-400'"></svg>
-            }
-            @if (isExpandedView()) {
-              <span class="truncate text-left flex-1">
-                {{ report.isScrapingInProgress() ? 'Scrapeando...' : scrapeButtonLabel() }}
-              </span>
-            }
-          </button>
-
-          <!-- RE-EVALUAR LEADS ($0 TOKENS) -->
-          <button
-            (click)="reprocessLeads()"
-            [disabled]="report.isReprocessing() || report.isScrapingInProgress()"
-            class="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-xs font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all group disabled:opacity-50"
-            title="Re-evaluar Leads ($0 tokens)">
-            @if (report.isReprocessing()) {
-              <svg lucideRefreshCw class="w-4 h-4 shrink-0 animate-spin text-emerald-400"></svg>
-            } @else {
-              <svg lucideShield class="w-4 h-4 shrink-0 text-emerald-400 group-hover:scale-110 transition-transform"></svg>
-            }
-            @if (isExpandedView()) {
-              <span class="truncate text-left flex-1">Re-evaluar ($0)</span>
-            }
-          </button>
-        </div>
       </div>
 
       <!-- BOTTOM: TELEMETRÍA, CALIBRADOR & USUARIO -->
@@ -306,15 +262,6 @@ export class AppSidebarComponent {
     return this.isPinned() || this.isHovered();
   });
 
-  public readonly activeScrapePlatform = computed<'UPWORK' | 'LINKEDIN'>(() => {
-    const isLinkedInEnabled = this.pipeline.enabledScrapingProviders().includes('LINKEDIN');
-    return (this.report.selectedPlatform() === 'LINKEDIN' && isLinkedInEnabled) ? 'LINKEDIN' : 'UPWORK';
-  });
-
-  public readonly scrapeButtonLabel = computed<string>(() => {
-    return this.activeScrapePlatform() === 'LINKEDIN' ? 'Scrapear LinkedIn' : 'Scrapear Upwork';
-  });
-
   public readonly highFitCount = computed(() => {
     return this.report.jobs().filter(j => j.fitLabel === 'High' || j.fitScore >= 70).length;
   });
@@ -361,20 +308,6 @@ export class AppSidebarComponent {
     if (!next) {
       this.isHovered.set(false);
     }
-  }
-
-  public triggerCurrentPlatformScrape(): void {
-    const keywords = this.pipeline.activeQueriesList();
-    this.report.triggerLiveScrape(30, keywords.length > 0 ? keywords : undefined, this.activeScrapePlatform());
-  }
-
-  public triggerScrape(platform: 'UPWORK' | 'LINKEDIN'): void {
-    const keywords = this.pipeline.activeQueriesList();
-    this.report.triggerLiveScrape(30, keywords.length > 0 ? keywords : undefined, platform);
-  }
-
-  public reprocessLeads(): void {
-    this.report.reprocessLeads().subscribe();
   }
 
   public getInitials(): string {

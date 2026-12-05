@@ -16,7 +16,8 @@ import {
   AppViewMode,
 } from './features/dispatch/dispatch-header.component';
 import { EngineSettingsDrawerComponent } from './features/dispatch/engine-settings-drawer.component';
-import { LiveScrapeProgressComponent } from './features/dispatch/live-scrape-progress.component';
+import { CommandCapsuleComponent } from './features/dispatch/command-capsule.component';
+import { ScrapingHistoryDrawerComponent } from './features/dispatch/scraping-history-drawer.component';
 import { ReportService } from './core/services/report.service';
 import { AuthService } from './core/services/auth.service';
 import { RegisterCardComponent } from './features/auth/register-card.component';
@@ -32,7 +33,8 @@ import { WebsiteStudioModalComponent } from './shared/modules/website-studio';
     AppSidebarComponent,
     DispatchHeaderComponent,
     EngineSettingsDrawerComponent,
-    LiveScrapeProgressComponent,
+    CommandCapsuleComponent,
+    ScrapingHistoryDrawerComponent,
     WebsiteStudioModalComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -66,11 +68,13 @@ import { WebsiteStudioModalComponent } from './shared/modules/website-studio';
           >
           </app-dispatch-header>
 
-          <!-- Live SSE Scraping Activity Banner -->
-          <app-live-scrape-progress></app-live-scrape-progress>
+          <!-- Floating Command Capsule (Dynamic Island) -->
+          @if (currentView() !== 'GEO_RADAR') {
+            <app-command-capsule (openHistory)="isHistoryOpen.set(true)"></app-command-capsule>
+          }
 
           <!-- Primary Routed Viewport -->
-          <main class="flex-1 overflow-hidden flex relative w-full h-full">
+          <main class="flex-1 min-h-0 overflow-hidden flex relative w-full">
             <router-outlet></router-outlet>
           </main>
         </div>
@@ -81,6 +85,13 @@ import { WebsiteStudioModalComponent } from './shared/modules/website-studio';
           (closeDrawer)="isSettingsOpen.set(false)"
         >
         </app-engine-settings-drawer>
+
+        <!-- Scraping History & Cost Drawer -->
+        <app-scraping-history-drawer
+          [isOpen]="isHistoryOpen()"
+          (closeDrawer)="isHistoryOpen.set(false)"
+        >
+        </app-scraping-history-drawer>
       </div>
     }
   `,
@@ -92,6 +103,7 @@ export class AppComponent {
 
   public readonly currentView = signal<AppViewMode>('TERMINAL');
   public readonly isSettingsOpen = signal<boolean>(false);
+  public readonly isHistoryOpen = signal<boolean>(false);
   public readonly directStudioSlug = signal<string | null>(null);
   private readonly injector = inject(Injector);
 

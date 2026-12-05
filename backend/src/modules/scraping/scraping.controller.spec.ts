@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { needsTaxonomyReprocessing, resolveJobPlatform, ScrapingController } from './scraping.controller';
+import { buildMonotonicJobUpdateData, needsTaxonomyReprocessing, resolveJobPlatform, ScrapingController } from './scraping.controller';
 
 test('reprocesses jobs without a primary taxonomy assignment', () => {
   assert.equal(needsTaxonomyReprocessing(undefined), true);
@@ -60,4 +60,297 @@ test('returns shared market evidence independently of tenant snapshots', async (
     newestPostedAt: new Date('2026-11-06T02:00:00.000Z'),
     coverage: 'PARTIAL',
   }]);
+});
+
+test('persists platform, effective provider, and costUsd on BatchRun when a run finishes or fails', async () => {
+  const prevProvider = process.env.UPWORK_SCRAPING_PROVIDER;
+  process.env.UPWORK_SCRAPING_PROVIDER = 'LAMBDA';
+  const batchUpdates: Array<{ where: any; data: any }> = [];
+
+  try {
+    const controller = Object.assign(Object.create(ScrapingController.prototype), {
+      logger: { log: () => {}, warn: () => {}, error: () => {} },
+      progressService: { emitProgress: () => {} },
+      lambdaUpworkScraper: { scrapeJobs: async () => [] },
+      apifyService: {
+        runUpworkScraperWithMeta: async () => ({
+          items: [],
+          usageTotalUsd: 0.0375,
+          runId: 'apify-run-42',
+        }),
+      },
+      prisma: {
+        positioningProfile: { findFirst: async () => null },
+        scrapeConfig: { findFirst: async () => null },
+        batchRun: {
+          update: async (args: any) => {
+            batchUpdates.push(args);
+            return args;
+          },
+        },
+      },
+    }) as ScrapingController;
+
+    await (controller as any).executeBatchPipeline('batch-1', 'tenant-1', ['AI UX'], 15, 'UPWORK');
+
+    assert.equal(batchUpdates.length, 1);
+    assert.equal(batchUpdates[0].data.platform, 'UPWORK');
+    assert.equal(batchUpdates[0].data.provider, 'APIFY');
+    assert.equal(batchUpdates[0].data.costUsd, 0.0375);
+    assert.equal(batchUpdates[0].data.apifyRunId, 'apify-run-42');
+    assert.equal(batchUpdates[0].data.status, 'COMPLETED');
+  } finally {
+    process.env.UPWORK_SCRAPING_PROVIDER = prevProvider;
+  }
+});
+
+test('returns chronological scraping history with computed durationMs, null costUsd for legacy runs, and totalObservedCostUsd', async () => {
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    tenantContext: { getTenantId: () => 'tenant-1' },
+    prisma: {
+      batchRun: {
+        findMany: async () => [
+          {
+            id: 'run-new',
+            tenantId: 'tenant-1',
+            platform: 'UPWORK',
+            provider: 'APIFY',
+            costUsd: '0.042500',
+            apifyRunId: 'apify-1',
+            startedAt: new Date('2026-12-03T10:00:00.000Z'),
+            finishedAt: new Date('2026-12-03T10:00:45.500Z'),
+            jobsFound: 30,
+            highFitCount: 4,
+            mediumFitCount: 10,
+            status: 'COMPLETED',
+          },
+          {
+            id: 'run-legacy',
+            tenantId: 'tenant-1',
+            platform: null,
+            provider: null,
+            costUsd: null,
+            apifyRunId: null,
+            startedAt: new Date('2026-11-20T17:18:57.000Z'),
+            finishedAt: new Date('2026-11-20T17:19:43.000Z'),
+            jobsFound: 30,
+            highFitCount: 0,
+            mediumFitCount: 0,
+            status: 'COMPLETED',
+          },
+        ],
+      },
+    },
+  }) as ScrapingController;
+
+  const result = await (controller as any).getScrapingHistory();
+
+  assert.equal(result.runs.length, 2);
+  assert.equal(result.runs[0].durationMs, 45500);
+  assert.equal(result.runs[0].costUsd, 0.0425);
+  assert.equal(result.runs[1].durationMs, 46000);
+  assert.equal(result.runs[1].costUsd, null);
+  assert.equal(result.runs[1].provider, null);
+  assert.equal(result.summary.totalRuns, 2);
+  assert.equal(result.summary.observedCostRuns, 1);
+  assert.equal(result.summary.totalObservedCostUsd, 0.0425);
+});
+
+test('preserves known proposalsCount, postedAt, and paymentVerification when re-scrape returns null values', () => {
+  const existingPostedAt = new Date('2026-11-20T10:00:00.000Z');
+  const existing = {
+    proposalsCount: 12,
+    proposalsCountKnown: true,
+    postedAt: existingPostedAt,
+    postedAtKnown: true,
+    isPaymentVerified: true,
+    paymentVerificationKnown: true,
+  };
+  const normalized = {
+    title: 'AI Designer',
+    description: 'Updated desc',
+    budgetType: 'FIXED',
+    budgetFixed: 2000,
+    hourlyMin: null,
+    hourlyMax: null,
+    clientCountry: 'United States',
+    clientRating: 4.9,
+    clientTotalSpend: 10000,
+    proposalsCount: null,
+    proposalsCountKnown: false,
+    isPaymentVerified: false,
+    paymentVerificationKnown: false,
+    jobUrl: 'https://www.upwork.com/jobs/~01',
+    postedAt: null,
+    postedAtKnown: false,
+  };
+
+  const updateData = buildMonotonicJobUpdateData(existing, normalized as any, { _platform: 'UPWORK' }, 'batch-2');
+  assert.equal(updateData.proposalsCount, 12);
+  assert.equal(updateData.proposalsCountKnown, true);
+  assert.equal(updateData.postedAt, existingPostedAt);
+  assert.equal(updateData.postedAtKnown, true);
+  assert.equal(updateData.isPaymentVerified, true);
+  assert.equal(updateData.paymentVerificationKnown, true);
+});
+
+test('updates proposalsCount, batchRunId, and _lastObservedAt when re-scrape returns valid observations', () => {
+  const existingPostedAt = new Date('2026-11-20T10:00:00.000Z');
+  const newPostedAt = new Date('2026-11-20T10:05:00.000Z');
+  const existing = {
+    proposalsCount: 4,
+    proposalsCountKnown: true,
+    postedAt: existingPostedAt,
+    postedAtKnown: true,
+    isPaymentVerified: false,
+    paymentVerificationKnown: false,
+  };
+  const normalized = {
+    title: 'AI Designer',
+    description: 'Updated desc',
+    budgetType: 'FIXED',
+    budgetFixed: 2500,
+    hourlyMin: null,
+    hourlyMax: null,
+    clientCountry: 'United States',
+    clientRating: 4.9,
+    clientTotalSpend: 10000,
+    proposalsCount: 19,
+    proposalsCountKnown: true,
+    isPaymentVerified: true,
+    paymentVerificationKnown: true,
+    jobUrl: 'https://www.upwork.com/jobs/~01',
+    postedAt: newPostedAt,
+    postedAtKnown: true,
+  };
+
+  const updateData = buildMonotonicJobUpdateData(existing, normalized as any, { _platform: 'UPWORK' }, 'batch-3');
+  assert.equal(updateData.proposalsCount, 19);
+  assert.equal(updateData.proposalsCountKnown, true);
+  assert.equal(updateData.postedAt, newPostedAt);
+  assert.equal(updateData.isPaymentVerified, true);
+  assert.equal((updateData as any).batchRun?.connect?.id, 'batch-3');
+  assert.ok(typeof (updateData.rawApifyPayload as any)?._lastObservedAt === 'string');
+});
+
+test('returns null proposalsAlreadyIn in getDailyReport when proposalsCountKnown is false', async () => {
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    tenantContext: { getTenantId: () => 'tenant-1' },
+    resolveActiveProfile: async () => null,
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: {
+        findMany: async () => [
+          {
+            id: 'job-unknown-prop',
+            title: 'AI Designer',
+            description: 'Desc',
+            budgetType: 'NOT_SHOWN',
+            budgetFixed: null,
+            hourlyMin: null,
+            hourlyMax: null,
+            clientCountry: 'United States',
+            clientRating: 4.9,
+            clientTotalSpend: 10000,
+            proposalsCount: 0,
+            proposalsCountKnown: false,
+            isPaymentVerified: false,
+            jobUrl: 'https://www.upwork.com/jobs/~01',
+            externalUpworkId: '~01',
+            postedAt: new Date('2026-12-03T10:00:00.000Z'),
+            createdAt: new Date('2026-12-03T10:05:00.000Z'),
+            status: 'NEEDS_REVIEW',
+            rawApifyPayload: {},
+            fitEvaluations: [{
+              overallScore: 60,
+              fitTier: 'MEDIUM',
+              strategicLane: 'CORE_AI_UX',
+              normalizedRole: 'AI Designer',
+              skillScore: 80,
+              aiFeasibilityScore: 80,
+              clientQualityScore: 80,
+              recencyScore: 90,
+              isCapped: false,
+              capReason: null,
+              detectedGaps: null,
+              suggestedProofStory: null,
+              status: 'NEEDS_REVIEW',
+            }],
+            proposals: [],
+          },
+        ],
+      },
+    },
+  }) as ScrapingController;
+
+  const report = await controller.getDailyReport();
+  assert.equal(report.length, 1);
+  assert.equal(report[0].proposalsAlreadyIn, null);
+  assert.equal(report[0].drivers.some((d) => d.title === 'Ventana dorada de postulación'), false);
+});
+
+test('prioritizes active recent jobs over expired (>7d) or skipped jobs in getDailyReport', async () => {
+  const now = new Date();
+  const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 3600 * 1000);
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    tenantContext: { getTenantId: () => 'tenant-1' },
+    resolveActiveProfile: async () => null,
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: {
+        findMany: async () => [
+          {
+            id: 'old-high',
+            title: 'Old Frozen Job',
+            description: 'Desc',
+            budgetType: 'NOT_SHOWN',
+            budgetFixed: null,
+            hourlyMin: null,
+            hourlyMax: null,
+            clientCountry: 'United States',
+            clientRating: 4.9,
+            clientTotalSpend: 10000,
+            proposalsCount: 2,
+            proposalsCountKnown: true,
+            isPaymentVerified: true,
+            jobUrl: 'https://www.upwork.com/jobs/~old',
+            externalUpworkId: '~old',
+            postedAt: tenDaysAgo,
+            createdAt: tenDaysAgo,
+            status: 'NEEDS_REVIEW',
+            rawApifyPayload: {},
+            fitEvaluations: [{ overallScore: 95, fitTier: 'HIGH', strategicLane: 'CORE_AI_UX', normalizedRole: 'AI', skillScore: 95, aiFeasibilityScore: 100, clientQualityScore: 95, recencyScore: 100, isCapped: false, capReason: null, detectedGaps: null, suggestedProofStory: null, status: 'NEEDS_REVIEW' }],
+            proposals: [],
+          },
+          {
+            id: 'fresh-med',
+            title: 'Fresh Active Job',
+            description: 'Desc',
+            budgetType: 'NOT_SHOWN',
+            budgetFixed: null,
+            hourlyMin: null,
+            hourlyMax: null,
+            clientCountry: 'United States',
+            clientRating: 4.9,
+            clientTotalSpend: 10000,
+            proposalsCount: 3,
+            proposalsCountKnown: true,
+            isPaymentVerified: true,
+            jobUrl: 'https://www.upwork.com/jobs/~fresh',
+            externalUpworkId: '~fresh',
+            postedAt: now,
+            createdAt: now,
+            status: 'NEEDS_REVIEW',
+            rawApifyPayload: {},
+            fitEvaluations: [{ overallScore: 70, fitTier: 'MEDIUM', strategicLane: 'CORE_AI_UX', normalizedRole: 'AI', skillScore: 75, aiFeasibilityScore: 100, clientQualityScore: 90, recencyScore: 100, isCapped: false, capReason: null, detectedGaps: null, suggestedProofStory: null, status: 'NEEDS_REVIEW' }],
+            proposals: [],
+          },
+        ],
+      },
+    },
+  }) as ScrapingController;
+
+  const report = await controller.getDailyReport();
+  assert.equal(report[0].id, 'fresh-med');
+  assert.equal(report[1].id, 'old-high');
 });

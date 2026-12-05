@@ -2,6 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ApifyClient } from 'apify-client';
 import { RawApifyUpworkJob } from './dto/raw-job.dto';
 
+export interface ApifyRunResult<T> {
+  items: T[];
+  usageTotalUsd: number | null;
+  runId: string | null;
+}
+
 @Injectable()
 export class ApifyService {
   private readonly logger = new Logger(ApifyService.name);
@@ -27,15 +33,33 @@ export class ApifyService {
       locations?: string[];
     }
   ): Promise<RawApifyUpworkJob[]> {
+    const result = await this.runUpworkScraperWithMeta(keywords, maxResults, options);
+    return result.items;
+  }
+
+  async runUpworkScraperWithMeta(
+    keywords: string[],
+    maxResults: number = 30,
+    options?: {
+      experienceLevel?: string[];
+      sort?: string;
+      locations?: string[];
+    }
+  ): Promise<ApifyRunResult<RawApifyUpworkJob>> {
     try {
       if (!keywords || keywords.length === 0) {
         throw new Error('No se proporcionaron palabras clave (keywords) para el scraper de Upwork.');
       }
       this.logger.log(`Iniciando scraping en Apify con ${keywords.length} queries: ${keywords.join(' | ')} | Max: ${maxResults}`);
 
-      // Sanitizar queries para Upwork: eliminar comillas y paréntesis que rompen el parser básico
+      // Sanitizar queries para Upwork: eliminar cláusulas NOT (...), comillas y paréntesis que rompen el parser básico
       const sanitizedQueries = keywords
-        .map(kw => kw.replace(/[()"]/g, '').replace(/\s+(AND|OR)\s+/gi, ' ').trim())
+        .map(kw => kw
+          .replace(/\s+NOT\s+\([^)]*\)/gi, '')
+          .replace(/\s+NOT\s+\S+/gi, '')
+          .replace(/[()"]/g, '')
+          .replace(/\s+(AND|OR)\s+/gi, ' ')
+          .trim())
         .filter(Boolean)
         .slice(0, 5);
 
@@ -56,7 +80,11 @@ export class ApifyService {
       this.logger.log(`Corrida finalizada con status: ${run.status}. Obteniendo dataset...`);
       const { items } = await this.client.dataset(run.defaultDatasetId).listItems();
 
-      return items as unknown as RawApifyUpworkJob[];
+      return {
+        items: items as unknown as RawApifyUpworkJob[],
+        usageTotalUsd: typeof run.usageTotalUsd === 'number' ? run.usageTotalUsd : null,
+        runId: run.id ?? null,
+      };
     } catch (error) {
       this.logger.error('Error al ejecutar Apify Actor Upwork:', error);
       throw error;
@@ -71,6 +99,15 @@ export class ApifyService {
     maxResults: number = 20,
     locations: string[] = ['Remote']
   ): Promise<Record<string, any>[]> {
+    const result = await this.runLinkedInScraperWithMeta(keywords, maxResults, locations);
+    return result.items;
+  }
+
+  async runLinkedInScraperWithMeta(
+    keywords: string[],
+    maxResults: number = 20,
+    locations: string[] = ['Remote']
+  ): Promise<ApifyRunResult<Record<string, any>>> {
     try {
       if (!keywords || keywords.length === 0) {
         throw new Error('No se proporcionaron palabras clave (keywords) para el scraper de LinkedIn.');
@@ -107,7 +144,11 @@ export class ApifyService {
       this.logger.log(`LinkedIn run finalizada con status: ${run.status}. Obteniendo dataset...`);
       const { items } = await this.client.dataset(run.defaultDatasetId).listItems();
 
-      return (items as Record<string, any>[]).slice(0, maxResults);
+      return {
+        items: (items as Record<string, any>[]).slice(0, maxResults),
+        usageTotalUsd: typeof run.usageTotalUsd === 'number' ? run.usageTotalUsd : null,
+        runId: run.id ?? null,
+      };
     } catch (error) {
       this.logger.error('Error al ejecutar Apify Actor LinkedIn:', error);
       throw error;

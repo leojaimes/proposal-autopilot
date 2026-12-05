@@ -19,7 +19,7 @@ export interface JobReportItem {
   clientRating: number;
   clientTotalSpent: number;
   verifiedPayment: 'Yes' | 'No';
-  proposalsAlreadyIn: number;
+  proposalsAlreadyIn: number | null;
   postedAt?: string | null;
   contactNameFound: string;
   coverLetter: string;

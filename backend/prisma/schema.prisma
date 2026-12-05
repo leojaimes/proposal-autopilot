@@ -284,6 +284,10 @@ model ScrapeConfig {
 model BatchRun {
   id             String    @id @default(uuid()) @db.Uuid
   tenantId       String    @map("tenant_id") @db.Uuid
+  platform       String?   @db.VarChar(20)
+  provider       String?   @db.VarChar(20)
+  costUsd        Decimal?  @map("cost_usd") @db.Decimal(10, 6)
+  apifyRunId     String?   @map("apify_run_id") @db.VarChar(100)
   startedAt      DateTime  @default(now()) @map("started_at")
   finishedAt     DateTime? @map("finished_at")
   jobsFound      Int       @default(0) @map("jobs_found")

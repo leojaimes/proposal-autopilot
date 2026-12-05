@@ -150,7 +150,7 @@
                   <span>{{ formatRelativeTime(job.postedAt) }}</span>
                 </span>
                 <span>·</span>
-                <span class="text-emerald-400 font-medium">{{ job.proposalsAlreadyIn != null ? job.proposalsAlreadyIn : '0' }} prop.</span>
+                <span class="text-emerald-400 font-medium">{{ job.proposalsAlreadyIn != null ? (job.proposalsAlreadyIn + ' prop.') : 'N/D' }}</span>
               </span>
             </div>
           </div>
@@ -301,8 +301,8 @@
                   </div>
                   <span class="text-white/20">•</span>
                   <div class="text-emerald-400 font-semibold">
-                    <span>{{ current.proposalsAlreadyIn != null ? current.proposalsAlreadyIn : 0 }} {{ 'terminal.proposals_active' | translate }}</span>
-                    @if ((current.proposalsAlreadyIn || 0) <= 5) {
+                    <span>{{ current.proposalsAlreadyIn != null ? current.proposalsAlreadyIn : 'N/D' }} {{ 'terminal.proposals_active' | translate }}</span>
+                    @if (current.proposalsAlreadyIn != null && current.proposalsAlreadyIn <= 5) {
                       <span class="text-[10px] text-emerald-300 bg-emerald-500/10 px-1 rounded ml-1">{{ 'terminal.first_bidder' | translate }}</span>
                     }
                   </div>

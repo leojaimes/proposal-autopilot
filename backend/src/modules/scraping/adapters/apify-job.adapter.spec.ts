@@ -35,5 +35,90 @@ describe('ApifyJobAdapter - Unit Test Suite', () => {
     const normalized2 = adapter.normalizeRaw(rawWithNation);
     assert.strictEqual(normalized2.clientCountry, 'Guadalajara, Mexico');
   });
+
+  it('preserves null proposalsCount and unknown payment verification when job_status is Login required', () => {
+    const rawLoginRequired = {
+      upwork_job_id: '2123821895508784111',
+      title: 'AI Agent Engineer for Manufacturing',
+      job_detail: 'Build an AI agent.',
+      job_status: 'Login required',
+      client_activity: null,
+      buyer: null,
+      isPaymentMethodVerified: null,
+      publish_time: '2026-11-20T16:52:55.598Z',
+    };
+
+    const normalized = adapter.normalizeRaw(rawLoginRequired);
+    assert.strictEqual(normalized.proposalsCount, null);
+    assert.strictEqual(normalized.proposalsCountKnown, false);
+    assert.strictEqual(normalized.paymentVerificationKnown, false);
+    assert.strictEqual(normalized.isPaymentVerified, false);
+  });
+
+  it('normalizes hyperbach flat payload fields (applicants, date_posted, total_spent, payment_verified, price_min/max)', () => {
+    const rawHyperbach = {
+      id: '21190011223344',
+      url: 'https://www.upwork.com/jobs/~01hyperbach',
+      title: 'Senior UX Architect',
+      description: 'Design system and AI workflows.',
+      date_posted: '2026-11-07T14:15:21.442Z',
+      client_total_applicants: 14,
+      total_spent: 45000,
+      buyer_payment_verified: true,
+      buyer_score: 4.92,
+      client_location: 'United States',
+      buyer_city: 'Austin',
+      price_type: 'hourly',
+      price_min: 55,
+      price_max: 85,
+      hire_rate: 75,
+      skills: ['Figma', 'Design Systems'],
+    };
+
+    const normalized = adapter.normalizeRaw(rawHyperbach);
+    assert.strictEqual(normalized.proposalsCount, 14);
+    assert.strictEqual(normalized.proposalsCountKnown, true);
+    assert.strictEqual(normalized.clientTotalSpend, 45000);
+    assert.strictEqual(normalized.isPaymentVerified, true);
+    assert.strictEqual(normalized.paymentVerificationKnown, true);
+    assert.strictEqual(normalized.clientRating, 4.92);
+    assert.strictEqual(normalized.clientCountry, 'Austin, United States');
+    assert.strictEqual(normalized.budgetType, 'HOURLY');
+    assert.strictEqual(normalized.hourlyMin, 55);
+    assert.strictEqual(normalized.hourlyMax, 85);
+    assert.strictEqual(normalized.clientHireRate, 75);
+    assert.ok(normalized.postedAt instanceof Date);
+    assert.strictEqual(normalized.postedAtKnown, true);
+  });
+
+  it('keeps standard flash_mage/upwork normalization unchanged', () => {
+    const rawFlashMage = {
+      upwork_job_id: '2117426699895094374',
+      title: 'Web application developer',
+      job_detail: 'Build a NestJS + Angular platform.',
+      budget_type: 'FIXED',
+      budget: { type: 'FIXED', amount: 2500 },
+      publish_time: '2026-11-03T01:21:07.687Z',
+      isPaymentMethodVerified: true,
+      client_activity: { totalApplicants: 24 },
+      buyer: {
+        stats: { score: 4.62, totalCharges: { amount: 2977.08 }, totalAssignments: 7, totalJobsWithHires: 7 },
+        location: { country: 'United States', city: 'Austin' },
+      },
+      ontologySkills: [{ prefLabel: 'NestJS' }, { prefLabel: 'Angular' }],
+    };
+
+    const normalized = adapter.normalizeRaw(rawFlashMage);
+    assert.strictEqual(normalized.externalId, '2117426699895094374');
+    assert.strictEqual(normalized.proposalsCount, 24);
+    assert.strictEqual(normalized.proposalsCountKnown, true);
+    assert.strictEqual(normalized.budgetType, 'FIXED');
+    assert.strictEqual(normalized.budgetFixed, 2500);
+    assert.strictEqual(normalized.clientTotalSpend, 2977.08);
+    assert.strictEqual(normalized.clientRating, 4.62);
+    assert.strictEqual(normalized.clientHireRate, 100);
+    assert.strictEqual(normalized.isPaymentVerified, true);
+    assert.deepStrictEqual(normalized.skills, ['NestJS', 'Angular']);
+  });
 });
 

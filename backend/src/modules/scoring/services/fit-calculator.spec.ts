@@ -120,6 +120,41 @@ describe('Adversarial & Edge-Case Scoring Engine Suite - Deductive Model', () =>
     assert.ok(result.overallScore >= 70, `Aun así debe reconocer el match alto de la query, obtenido: ${result.overallScore}`);
   });
 
+  it('caps filled positions (totalHired >= positionsToHire) and penalizes high interviewing count', () => {
+    const filled = fitCalculator.calculate({
+      title: 'Senior AI Product Designer',
+      description: 'Design system and agentic workflow design in Figma.',
+      activeQueries: userActiveQueries,
+      clientCountry: 'United States',
+      clientTotalSpend: 50000,
+      clientRating: 4.9,
+      proposalsCount: 3,
+      totalHired: 1,
+      positionsToHire: 1,
+      isPaymentVerified: true,
+      postedDate: new Date(),
+    });
+    assert.ok(filled.overallScore <= 20);
+    assert.equal(filled.isCapped, true);
+    assert.match(filled.capReason || '', /FILLED_POSITION/);
+
+    const interviewing = fitCalculator.calculate({
+      title: 'Senior AI Product Designer',
+      description: 'Design system and agentic workflow design in Figma.',
+      activeQueries: userActiveQueries,
+      clientCountry: 'United States',
+      clientTotalSpend: 50000,
+      clientRating: 4.9,
+      clientHireRate: 80,
+      proposalsCount: 4,
+      totalInvitedToInterview: 6,
+      isPaymentVerified: true,
+      postedDate: new Date(),
+    });
+    assert.ok(interviewing.drags.some((d) => d.includes('entrevistando a 6')));
+    assert.ok(interviewing.drivers.some((d) => d.includes('80%')));
+  });
+
   // ADV-6: Penalización por Saturación de Mercado (> 50 propuestas)
   it('ADV-6: Una vacante con > 50 propuestas debe sufrir una penalización severa de competencia', () => {
     const inputHot: FitCalculationInput = {

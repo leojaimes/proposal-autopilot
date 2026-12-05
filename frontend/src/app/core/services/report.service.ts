@@ -4,6 +4,26 @@ import { Subject, switchMap, catchError, of, tap } from 'rxjs';
 import { JobReportItem } from '../models/pipeline.model';
 import { PipelineStateService } from './pipeline-state.service';
 
+export interface ScrapingHistoryRun {
+  id: string;
+  platform: string | null;
+  provider: string | null;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  jobsFound: number;
+  highFitCount: number;
+  mediumFitCount: number;
+  costUsd: number | null;
+  apifyRunId: string | null;
+}
+
+export interface ScrapingHistoryResponse {
+  runs: ScrapingHistoryRun[];
+  summary: { totalRuns: number; observedCostRuns: number; totalObservedCostUsd: number };
+}
+
 export interface ScrapingProgressEvent {
   batchId: string;
   tenantId?: string;
@@ -461,6 +481,12 @@ export class ReportService {
         document.body.removeChild(a);
         window.URL.revokeObjectURL(blobUrl);
       })
+    );
+  }
+
+  public fetchScrapingHistory() {
+    return this.http.get<ScrapingHistoryResponse>(`${this.baseUrl}/history`).pipe(
+      catchError(() => of({ runs: [], summary: { totalRuns: 0, observedCostRuns: 0, totalObservedCostUsd: 0 } })),
     );
   }
 

@@ -78,6 +78,50 @@ export function resolveJobPlatform(job: { externalUpworkId: string; rawApifyPayl
   return 'UPWORK';
 }
 
+export function buildMonotonicJobUpdateData(
+  existing: {
+    proposalsCount: number;
+    proposalsCountKnown: boolean;
+    postedAt: Date;
+    postedAtKnown: boolean;
+    isPaymentVerified: boolean;
+    paymentVerificationKnown: boolean;
+  } | null,
+  normalized: any,
+  payloadWithMeta: Record<string, any>,
+  batchRunId?: string,
+) {
+  const keepProposals = !normalized.proposalsCountKnown && existing?.proposalsCountKnown;
+  const keepPostedAt = !normalized.postedAtKnown && existing?.postedAtKnown;
+  const keepPayment = !normalized.paymentVerificationKnown && existing?.paymentVerificationKnown;
+
+  return {
+    ...(batchRunId ? { batchRun: { connect: { id: batchRunId } } } : {}),
+    title: normalized.title,
+    description: normalized.description,
+    budgetType: normalized.budgetType,
+    budgetFixed: normalized.budgetFixed,
+    hourlyMin: normalized.hourlyMin,
+    hourlyMax: normalized.hourlyMax,
+    clientCountry: normalized.clientCountry,
+    clientRating: normalized.clientRating,
+    clientTotalSpend: normalized.clientTotalSpend,
+    proposalsCount: keepProposals
+      ? existing!.proposalsCount
+      : (normalized.proposalsCount != null ? normalized.proposalsCount : 0),
+    proposalsCountKnown: keepProposals ? true : normalized.proposalsCountKnown,
+    isPaymentVerified: keepPayment ? existing!.isPaymentVerified : normalized.isPaymentVerified,
+    paymentVerificationKnown: keepPayment ? true : normalized.paymentVerificationKnown,
+    jobUrl: normalized.jobUrl,
+    postedAt: keepPostedAt ? existing!.postedAt : (normalized.postedAt || new Date()),
+    postedAtKnown: keepPostedAt ? true : normalized.postedAtKnown,
+    rawApifyPayload: {
+      ...payloadWithMeta,
+      _lastObservedAt: new Date().toISOString(),
+    },
+  };
+}
+
 @Controller('api/scraping')
 export class ScrapingController {
   private readonly logger = new Logger(ScrapingController.name);
@@ -302,6 +346,7 @@ isActive: true,
     const batchRun = await this.prisma.batchRun.create({
       data: {
         tenantId,
+        platform,
         status: 'RUNNING',
       },
     });
@@ -325,6 +370,7 @@ isActive: true,
           where: { id: batchRun.id },
           data: {
             finishedAt: new Date(),
+            platform,
             status: 'FAILED',
           },
         }).catch(() => {});
@@ -403,6 +449,9 @@ isActive: true,
     );
 
     let rawJobs: any[] = [];
+    let effectiveProvider: 'LAMBDA' | 'APIFY' = 'APIFY';
+    let costUsd: number | null = null;
+    let apifyRunId: string | null = null;
 
     if (isLinkedIn) {
       if (linkedinProvider === 'LAMBDA' && this.lambdaLinkedInScraper) {
@@ -416,14 +465,29 @@ isActive: true,
 
           if (!rawJobs || rawJobs.length === 0) {
             this.logger.warn(`[Batch ${batchRunId}] Lambda LinkedIn devolvió 0 empleos. Activando fallback a Apify...`);
-            rawJobs = await this.apifyService.runLinkedInScraper(keywords, maxResults, targetLocations);
+            const apifyRes = await this.apifyService.runLinkedInScraperWithMeta(keywords, maxResults, targetLocations);
+            rawJobs = apifyRes.items;
+            effectiveProvider = 'APIFY';
+            costUsd = apifyRes.usageTotalUsd;
+            apifyRunId = apifyRes.runId;
+          } else {
+            effectiveProvider = 'LAMBDA';
+            costUsd = 0;
           }
         } catch (lambdaErr: any) {
           this.logger.warn(`[Batch ${batchRunId}] Falló Lambda LinkedIn Scraper (${lambdaErr.message}). Activando fallback a Apify...`);
-          rawJobs = await this.apifyService.runLinkedInScraper(keywords, maxResults, targetLocations);
+          const apifyRes = await this.apifyService.runLinkedInScraperWithMeta(keywords, maxResults, targetLocations);
+          rawJobs = apifyRes.items;
+          effectiveProvider = 'APIFY';
+          costUsd = apifyRes.usageTotalUsd;
+          apifyRunId = apifyRes.runId;
         }
       } else {
-        rawJobs = await this.apifyService.runLinkedInScraper(keywords, maxResults, targetLocations);
+        const apifyRes = await this.apifyService.runLinkedInScraperWithMeta(keywords, maxResults, targetLocations);
+        rawJobs = apifyRes.items;
+        effectiveProvider = 'APIFY';
+        costUsd = apifyRes.usageTotalUsd;
+        apifyRunId = apifyRes.runId;
       }
     } else if (upworkProvider === 'LAMBDA' && this.lambdaUpworkScraper) {
       try {
@@ -436,14 +500,29 @@ isActive: true,
 
         if (!rawJobs || rawJobs.length === 0) {
           this.logger.warn(`[Batch ${batchRunId}] Lambda Upwork devolvió 0 empleos (posible Cloudflare challenge en IP datacenter AWS). Activando fallback automático a Apify...`);
-          rawJobs = await this.apifyService.runUpworkScraper(keywords, maxResults);
+          const apifyRes = await this.apifyService.runUpworkScraperWithMeta(keywords, maxResults);
+          rawJobs = apifyRes.items;
+          effectiveProvider = 'APIFY';
+          costUsd = apifyRes.usageTotalUsd;
+          apifyRunId = apifyRes.runId;
+        } else {
+          effectiveProvider = 'LAMBDA';
+          costUsd = 0;
         }
       } catch (lambdaErr: any) {
         this.logger.warn(`[Batch ${batchRunId}] Falló Lambda Upwork Scraper (${lambdaErr.message}). Activando fallback automático a Apify...`);
-        rawJobs = await this.apifyService.runUpworkScraper(keywords, maxResults);
+        const apifyRes = await this.apifyService.runUpworkScraperWithMeta(keywords, maxResults);
+        rawJobs = apifyRes.items;
+        effectiveProvider = 'APIFY';
+        costUsd = apifyRes.usageTotalUsd;
+        apifyRunId = apifyRes.runId;
       }
     } else {
-      rawJobs = await this.apifyService.runUpworkScraper(keywords, maxResults);
+      const apifyRes = await this.apifyService.runUpworkScraperWithMeta(keywords, maxResults);
+      rawJobs = apifyRes.items;
+      effectiveProvider = 'APIFY';
+      costUsd = apifyRes.usageTotalUsd;
+      apifyRunId = apifyRes.runId;
     }
 
     this.logger.log(`[Batch ${batchRunId}] Se recibieron ${rawJobs.length} empleos para ${platform}`);
@@ -453,6 +532,10 @@ isActive: true,
         where: { id: batchRunId },
         data: {
           finishedAt: new Date(),
+          platform,
+          provider: effectiveProvider,
+          costUsd,
+          apifyRunId,
           jobsFound: 0,
           highFitCount: 0,
           mediumFitCount: 0,
@@ -512,8 +595,19 @@ isActive: true,
         applyUrl: normalized.jobUrl,
       };
 
-      // Upsert JobPost
+      // Upsert JobPost (monótono: nunca sobrescribe datos conocidos con null/0/now)
       const jobPost = await this.prisma.$transaction(async (tx) => {
+        const existingJob = await tx.jobPost.findUnique({
+          where: { uq_tenant_external_job: { tenantId, externalUpworkId } },
+          select: {
+            proposalsCount: true,
+            proposalsCountKnown: true,
+            postedAt: true,
+            postedAtKnown: true,
+            isPaymentVerified: true,
+            paymentVerificationKnown: true,
+          },
+        });
         const persistedJob = await tx.jobPost.upsert({
         where: {
           uq_tenant_external_job: {
@@ -542,27 +636,9 @@ isActive: true,
           postedAt: normalized.postedAt || new Date(),
           postedAtKnown: normalized.postedAtKnown,
           status: JobStatus.NEEDS_REVIEW,
-          rawApifyPayload: payloadWithMeta,
+          rawApifyPayload: { ...payloadWithMeta, _lastObservedAt: new Date().toISOString() },
         },
-        update: {
-          title: normalized.title,
-          description: normalized.description,
-          budgetType: normalized.budgetType,
-          budgetFixed: normalized.budgetFixed,
-          hourlyMin: normalized.hourlyMin,
-          hourlyMax: normalized.hourlyMax,
-          clientCountry: normalized.clientCountry,
-          clientRating: normalized.clientRating,
-          clientTotalSpend: normalized.clientTotalSpend,
-          proposalsCount: normalized.proposalsCount != null ? normalized.proposalsCount : 0,
-          proposalsCountKnown: normalized.proposalsCountKnown,
-          isPaymentVerified: normalized.isPaymentVerified,
-          paymentVerificationKnown: normalized.paymentVerificationKnown,
-          jobUrl: normalized.jobUrl,
-          postedAt: normalized.postedAt || new Date(),
-          postedAtKnown: normalized.postedAtKnown,
-          rawApifyPayload: payloadWithMeta,
-        },
+        update: buildMonotonicJobUpdateData(existingJob, normalized, payloadWithMeta, batchRunId),
         });
         await this.taxonomyClassificationWork.queue(tx, {
           tenantId,
@@ -606,11 +682,16 @@ isActive: true,
         clientTotalSpend: Number(jobPost.clientTotalSpend),
         clientRating: Number(jobPost.clientRating),
         clientCountry: jobPost.clientCountry || undefined,
-        proposalsCount: normalized.proposalsCount != null ? normalized.proposalsCount : undefined,
+        clientHireRate: normalized.clientHireRate,
+        proposalsCount: jobPost.proposalsCountKnown ? jobPost.proposalsCount : undefined,
+        totalHired: (raw.client_activity?.totalHired ?? raw.hires) != null ? Number(raw.client_activity?.totalHired ?? raw.hires) : undefined,
+        positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
+        totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
         isPaymentVerified: jobPost.isPaymentVerified,
-        postedDate: normalized.postedAt || undefined,
+        postedDate: jobPost.postedAtKnown ? jobPost.postedAt : undefined,
         targetCountries: scrapeConfig?.targetCountries || [],
         excludedCountries: scrapeConfig?.excludedCountries || [],
+        geoFilterMode: (activeProfile?.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
       });
 
       if (evaluation.fitTier === 'HIGH') highFitCount++;
@@ -678,14 +759,21 @@ isActive: true,
       }
     }
 
-    // FASE 3: Síntesis Automática del "Top 3 Gold" con Gemini (~3-4s total, el resto bajo demanda)
+    // FASE 3: Síntesis Automática del "Top 3 Gold" con Gemini (~3-4s total, sin pisar propuestas existentes ni descartadas)
     const top3Gold = scoredCandidates
-      .filter(c => c.evaluation.fitTier !== 'LOW')
+      .filter(c => c.evaluation.fitTier !== 'LOW' && c.jobPost.status !== JobStatus.SKIPPED && c.jobPost.status !== JobStatus.APPLIED)
       .sort((a, b) => b.evaluation.overallScore - a.evaluation.overallScore)
       .slice(0, 3);
 
     for (let i = 0; i < top3Gold.length; i++) {
       const { jobPost, evaluation } = top3Gold[i];
+      if (activeProfile) {
+        const existingProposal = await this.prisma.proposal.findUnique({
+          where: { uq_proposal_job_profile: { jobPostId: jobPost.id, positioningProfileId: activeProfile.id } },
+          select: { id: true },
+        });
+        if (existingProposal) continue;
+      }
       const dynamicPct = 65 + Math.round(((i + 1) / (top3Gold.length || 1)) * 30);
 
       this.progressService.emitProgress({
@@ -748,6 +836,68 @@ isActive: true,
       }
     }
 
+    // Decaimiento temporal ($0) sobre vacantes vigentes previas que no vinieron en este lote
+    if (activeProfile) {
+      const processedIds = scoredCandidates.map((c) => c.jobPost.id);
+      const staleCandidates = await this.prisma.jobPost.findMany({
+        where: {
+          tenantId,
+          id: { notIn: processedIds },
+          status: { in: [JobStatus.NEEDS_REVIEW, JobStatus.APPROVED] },
+          fitEvaluations: { some: { positioningProfileId: activeProfile.id } },
+        },
+        take: 100,
+      });
+
+      for (const stale of staleCandidates) {
+        const raw = (stale.rawApifyPayload as any) || {};
+        const normalized = stale.rawApifyPayload ? this.apifyAdapter.normalizeRaw(raw) : null;
+        const decayed = this.fitCalculator.calculate({
+          title: stale.title,
+          description: stale.description || '',
+          skills: normalized?.skills || [],
+          activeQueries: scrapeConfig?.searchKeywords || activeProfile.searchKeywords || [],
+          taxonomy: {
+            coreRoles: activeProfile.coreRoles,
+            hybridRoles: activeProfile.hybridRoles,
+            tangentialRoles: activeProfile.tangentialRoles,
+            excludedRoles: activeProfile.excludedRoles,
+          },
+          weights: {
+            skill: activeProfile.weightSkill,
+            ai: activeProfile.weightAi,
+            client: activeProfile.weightClient,
+            recency: activeProfile.weightRecency,
+          },
+          clientTotalSpend: Number(stale.clientTotalSpend || 0),
+          clientRating: Number(stale.clientRating || 0),
+          clientCountry: stale.clientCountry || undefined,
+          clientHireRate: normalized?.clientHireRate,
+          proposalsCount: stale.proposalsCountKnown ? stale.proposalsCount : undefined,
+          totalHired: (raw.client_activity?.totalHired ?? raw.hires) != null ? Number(raw.client_activity?.totalHired ?? raw.hires) : undefined,
+          positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
+          totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
+          isPaymentVerified: stale.isPaymentVerified,
+          postedDate: stale.postedAtKnown ? stale.postedAt : undefined,
+          targetCountries: scrapeConfig?.targetCountries || [],
+          excludedCountries: scrapeConfig?.excludedCountries || [],
+          geoFilterMode: (activeProfile.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
+        });
+
+        await this.prisma.fitEvaluation.updateMany({
+          where: { jobPostId: stale.id, positioningProfileId: activeProfile.id },
+          data: {
+            overallScore: decayed.overallScore,
+            fitTier: decayed.fitTier as FitTier,
+            recencyScore: decayed.recencyScore,
+            isCapped: decayed.isCapped,
+            capReason: decayed.capReason,
+            summaryRationale: decayed.summaryRationale,
+          },
+        });
+      }
+    }
+
     // The Radar snapshot must only include jobs whose taxonomy assignment has settled.
     await this.taxonomyClassificationEvents.drain(batchRunId);
     const snapshotResult = await this.marketRadarOperations.rebuildAfterSuccessfulBatch(tenantId);
@@ -757,6 +907,10 @@ isActive: true,
       where: { id: batchRunId },
       data: {
         finishedAt: new Date(),
+        platform,
+        provider: effectiveProvider,
+        costUsd,
+        apifyRunId,
         jobsFound: rawJobs.length,
         highFitCount,
         mediumFitCount,
@@ -1009,6 +1163,58 @@ isActive: true,
           confidence: 'Sample size plus coverage of applicant counts, fixed budgets, and payment-verification fields.',
           opportunity: 'Relative 30-day demand, inverse observed competition, profile fit, and verified-client share when observed.',
         },
+      },
+    };
+  }
+
+  /**
+   * GET /api/scraping/history
+   * Retorna el historial cronológico de corridas de scraping con duración y coste en USD
+   */
+  @Get('history')
+  async getScrapingHistory() {
+    const tenantId = this.tenantContext.getTenantId();
+    const rows = await this.prisma.batchRun.findMany({
+      where: { tenantId },
+      orderBy: { startedAt: 'desc' },
+      take: 50,
+    });
+
+    let totalObservedCostUsd = 0;
+    let observedCostRuns = 0;
+
+    const runs = rows.map((row: any) => {
+      const durationMs = row.finishedAt
+        ? Math.max(0, new Date(row.finishedAt).getTime() - new Date(row.startedAt).getTime())
+        : null;
+      const costUsd = row.costUsd != null ? Number(row.costUsd) : null;
+      if (costUsd != null && Number.isFinite(costUsd)) {
+        totalObservedCostUsd += costUsd;
+        observedCostRuns++;
+      }
+
+      return {
+        id: row.id,
+        platform: row.platform ?? null,
+        provider: row.provider ?? null,
+        status: row.status,
+        startedAt: new Date(row.startedAt).toISOString(),
+        finishedAt: row.finishedAt ? new Date(row.finishedAt).toISOString() : null,
+        durationMs,
+        jobsFound: row.jobsFound,
+        highFitCount: row.highFitCount,
+        mediumFitCount: row.mediumFitCount,
+        costUsd,
+        apifyRunId: row.apifyRunId ?? null,
+      };
+    });
+
+    return {
+      runs,
+      summary: {
+        totalRuns: runs.length,
+        observedCostRuns,
+        totalObservedCostUsd: Number(totalObservedCostUsd.toFixed(6)),
       },
     };
   }
@@ -2013,12 +2219,12 @@ isActive: true,
         }
 
         // Competencia / Ventana de Postulación
-        if (job.proposalsCount <= 5) {
+        if (job.proposalsCountKnown && job.proposalsCount <= 5) {
           drivers.push({
             title: 'Ventana dorada de postulación',
             description: `Solo ${job.proposalsCount} propuestas enviadas. Ser de los primeros 5 dispara radicalmente la tasa de apertura y entrevista.`,
           });
-        } else if (job.proposalsCount > 20) {
+        } else if (job.proposalsCountKnown && job.proposalsCount > 20) {
           drags.push({
             title: 'Alta competencia saturada',
             description: `Más de ${job.proposalsCount} freelancers han postulado. Requiere un ángulo de diferenciación inmediato en las primeras 2 líneas.`,
@@ -2131,7 +2337,7 @@ isActive: true,
         clientRating: Number(job.clientRating || 0),
         clientTotalSpent: Number(job.clientTotalSpend || 0),
         verifiedPayment: job.isPaymentVerified ? 'Yes' : 'No',
-        proposalsAlreadyIn: job.proposalsCount,
+        proposalsAlreadyIn: job.proposalsCountKnown ? job.proposalsCount : null,
         postedAt: job.postedAt ? job.postedAt.toISOString() : null,
         contactNameFound: job.proposal?.contactName || 'Hiring Team',
         coverLetter: job.proposal?.coverLetter35Words || '',
@@ -2161,7 +2367,17 @@ isActive: true,
       };
     });
 
-    let result = mapped.sort((a, b) => (b.fitScore || 0) - (a.fitScore || 0));
+    const nowMs = Date.now();
+    const isActiveListing = (item: any) => {
+      const inactiveStatus = item.status === 'Skipped' || item.status === 'Applied';
+      const ageMs = item.postedAt ? (nowMs - new Date(item.postedAt).getTime()) : 0;
+      return !inactiveStatus && ageMs <= 7 * 24 * 3600 * 1000;
+    };
+    let result = mapped.sort((a, b) => {
+      const activeDiff = Number(isActiveListing(b)) - Number(isActiveListing(a));
+      if (activeDiff !== 0) return activeDiff;
+      return (b.fitScore || 0) - (a.fitScore || 0);
+    });
     if (platformQuery && platformQuery !== 'ALL') {
       result = result.filter((j) => j.platform === platformQuery);
     }
@@ -2412,16 +2628,18 @@ isActive: true,
       }));
     }
 
-    // FASE 2: Intervención IA únicamente en el Top 3 Gold de los empleos re-procesados
+    // FASE 2: Intervención IA únicamente en el Top 3 Gold vigente de los empleos re-procesados
     const topCandidates = await this.prisma.jobPost.findMany({
       where: {
         tenantId,
+        status: { notIn: [JobStatus.SKIPPED, JobStatus.APPLIED] },
         fitEvaluations: {
           some: {
             positioningProfileId: activeProfile?.id,
             fitTier: { not: 'LOW' },
           },
         },
+        ...(activeProfile ? { proposals: { none: { positioningProfileId: activeProfile.id } } } : {}),
       },
       include: {
         fitEvaluations: {
@@ -2429,7 +2647,8 @@ isActive: true,
           take: 1,
         },
       },
-      take: 20,
+      orderBy: { postedAt: 'desc' },
+      take: 100,
     });
 
     topCandidates.sort((a, b) => (b.fitEvaluations[0]?.overallScore || 0) - (a.fitEvaluations[0]?.overallScore || 0));

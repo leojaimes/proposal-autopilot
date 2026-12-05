@@ -31,24 +31,24 @@ export class ApifyJobAdapter implements JobDataSourcePort {
     let hourlyMin: number | null = null;
     let hourlyMax: number | null = null;
 
-    const bType = String(raw.budget_type || raw.budget?.type || '').toUpperCase();
+    const bType = String(raw.budget_type || raw.budget?.type || raw.price_type || '').toUpperCase();
     if (bType.includes('FIXED') || typeof raw.budget === 'number' || raw.budget?.amount) {
       budgetType = BudgetType.FIXED;
-      budgetFixed = typeof raw.budget === 'number' ? raw.budget : (raw.budget?.amount || null);
-    } else if (bType.includes('HOURLY') || raw.budget?.min || raw.budget?.max) {
+      budgetFixed = typeof raw.budget === 'number' ? raw.budget : (raw.budget?.amount || raw.price || raw.price_max || null);
+    } else if (bType.includes('HOURLY') || raw.budget?.min || raw.budget?.max || raw.price_min != null || raw.price_max != null) {
       budgetType = BudgetType.HOURLY;
-      hourlyMin = raw.budget?.min || null;
-      hourlyMax = raw.budget?.max || null;
+      hourlyMin = raw.budget?.min ?? raw.price_min ?? null;
+      hourlyMax = raw.budget?.max ?? raw.price_max ?? null;
     }
 
     // 3. Métricas del Comprador (Solvencia y Reputación)
     const buyerStats = raw.buyer?.stats || {};
-    const clientRating = Number(buyerStats.score ?? raw.client?.rating ?? 0);
-    const clientTotalSpend = Number(buyerStats.totalCharges?.amount ?? raw.client?.totalSpent ?? 0);
+    const clientRating = Number(buyerStats.score ?? raw.client?.rating ?? raw.buyer_score ?? 0);
+    const clientTotalSpend = Number(buyerStats.totalCharges?.amount ?? raw.client?.totalSpent ?? raw.total_spent ?? 0);
 
     // 4. Ubicación del Cliente Normalizada (Ciudad y País)
-    let clientCountry: string | null = raw.buyer?.location?.country || raw.client?.country || null;
-    let clientCity: string | null = raw.buyer?.location?.city || raw.client?.city || null;
+    let clientCountry: string | null = raw.buyer?.location?.country || raw.client?.country || raw.client_location || null;
+    let clientCity: string | null = raw.buyer?.location?.city || raw.client?.city || raw.buyer_city || null;
     if (raw.nation) {
       // Formato típico en Apify: "India/Hyderabad" -> país "India", ciudad "Hyderabad"
       const parts = String(raw.nation).split('/');
@@ -77,7 +77,8 @@ export class ApifyJobAdapter implements JobDataSourcePort {
     const paymentVerificationValue =
       raw.isPaymentMethodVerified ??
       raw.buyer?.isPaymentMethodVerified ??
-      raw.isPaymentVerified;
+      raw.isPaymentVerified ??
+      raw.buyer_payment_verified;
     const paymentVerificationKnown = paymentVerificationValue != null;
     const isPaymentVerified = Boolean(paymentVerificationValue);
 
@@ -87,10 +88,12 @@ export class ApifyJobAdapter implements JobDataSourcePort {
       proposalsCount = Number(raw.client_activity.totalApplicants);
     } else if (raw.proposals?.count != null) {
       proposalsCount = Number(raw.proposals.count);
+    } else if (raw.client_total_applicants != null) {
+      proposalsCount = Number(raw.client_total_applicants);
     }
 
     // 6. Hire Rate Histórico (% de contratación del cliente)
-    let clientHireRate: number | null = null;
+    let clientHireRate: number | null = raw.hire_rate != null ? Number(raw.hire_rate) : null;
     if (buyerStats.totalAssignments && buyerStats.totalJobsWithHires) {
       const hires = Number(buyerStats.totalJobsWithHires);
       const total = Number(buyerStats.totalAssignments);
@@ -113,6 +116,8 @@ export class ApifyJobAdapter implements JobDataSourcePort {
       postedAt = new Date(raw.publish_time);
     } else if (raw.postedDate) {
       postedAt = new Date(raw.postedDate);
+    } else if (raw.date_posted) {
+      postedAt = new Date(raw.date_posted);
     }
 
     return {

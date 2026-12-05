@@ -12,7 +12,11 @@ export interface FitCalculationInput {
   clientCountry?: string;
   clientTotalSpend?: number;
   clientRating?: number;
+  clientHireRate?: number | null;
   proposalsCount?: number | null;
+  totalHired?: number | null;
+  positionsToHire?: number | null;
+  totalInvitedToInterview?: number | null;
   isPaymentVerified?: boolean;
   postedDate?: Date | string | null;
   excludedCountries?: string[];
@@ -138,6 +142,21 @@ export class FitCalculatorService {
     if (rating > 0 && rating < 4.5) {
       deductions += 10;
       drags.push(`Rating del cliente bajo (${rating.toFixed(1)} estrellas, -10 pts)`);
+    }
+
+    if (input.clientHireRate != null) {
+      if (input.clientHireRate >= 60) {
+        drivers.push(`Tasa de contratación alta (${input.clientHireRate}%)`);
+        clientQualityScore = Math.min(100, clientQualityScore + 5);
+      } else if (input.clientHireRate < 20 && spend < 1000) {
+        deductions += 5;
+        drags.push(`Tasa de contratación baja (${input.clientHireRate}%, -5 pts)`);
+      }
+    }
+
+    if (input.totalInvitedToInterview != null && input.totalInvitedToInterview >= 5) {
+      deductions += 10;
+      drags.push(`Cliente ya entrevistando a ${input.totalInvitedToInterview} candidatos (-10 pts)`);
     }
 
     // 4. Frescura de Publicación y Decaimiento Exponencial Continuo
@@ -276,7 +295,19 @@ export class FitCalculatorService {
       capReason = capReason || 'OFF_NICHE: Sin coincidencia con las expresiones activas del motor';
     }
 
-    // 7.1 Techo Estricto por Antigüedad / TTL de la Vacante
+    // 7.1 Techo Estricto por Antigüedad / TTL de la Vacante o Posición Cubierta
+    if (
+      input.totalHired != null &&
+      input.positionsToHire != null &&
+      input.positionsToHire > 0 &&
+      input.totalHired >= input.positionsToHire
+    ) {
+      overallScore = Math.min(20, overallScore);
+      isCapped = true;
+      capReason = capReason || `FILLED_POSITION: Vacante ya cubierta (${input.totalHired}/${input.positionsToHire} contratados)`;
+      drags.push(capReason);
+    }
+
     if (input.postedDate != null) {
       const postedTime = new Date(input.postedDate).getTime();
       const diffHours = Math.max(0, (Date.now() - postedTime) / (1000 * 3600));
