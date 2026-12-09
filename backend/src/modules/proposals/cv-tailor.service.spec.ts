@@ -120,5 +120,92 @@ describe('CvTailorService - TDD Suite (Publications Parity)', () => {
     assert.strictEqual(result.adaptedCv.languages?.length, 2, 'Languages must be preserved in tailored CV');
     assert.strictEqual(result.adaptedCv.experience[0].projects?.length, 1, 'Projects must be preserved in tailored CV');
   });
+
+  it('adaptCvAndCoverLetter_throws_when_baseCv_is_missing', async () => {
+    await assert.rejects(
+      () =>
+        service.adaptCvAndCoverLetter({
+          jobDescription: 'Senior UX Architect needed for AI design system.',
+          companyName: 'Acme Corp',
+          lang: 'en',
+        }),
+      /baseCv|CV base/i,
+    );
+  });
+
+  it('buildBaseCvFromProfile_maps_profile_email_and_proofStories_without_inventing_dates', () => {
+    const cv = service.buildBaseCvFromProfile({
+      personaName: 'Armando Russi',
+      roleTitle: 'AI-Native UX Architect',
+      offerHeadline: 'Senior UX Architect with 10+ years at Meta, Google, Cisco, and Ford.',
+      coreRoles: ['Senior UX Designer', 'Design System Architect'],
+      hybridRoles: ['AI Product Design Lead'],
+      searchKeywords: ['Figma', 'UX Research'],
+      ownerEmail: 'armandorussi@gmail.com',
+      proofStories: [
+        {
+          keyCode: 'META_FINTECH_UX_STANDARDS',
+          companyOrProduct: 'Meta Fintech',
+          impactMetric: 'Cut design-related development cycles by 25%',
+          description: 'Unified component standards across teams.',
+          domainTags: ['Design Systems', 'Fintech UX'],
+        },
+      ],
+      lang: 'en',
+    });
+
+    assert.strictEqual(cv.profile.name, 'Armando Russi');
+    assert.strictEqual(cv.profile.email, 'armandorussi@gmail.com');
+    assert.strictEqual(cv.profile.phone, '');
+    assert.strictEqual(cv.experience.length, 1);
+    assert.strictEqual(cv.experience[0].company, 'Meta Fintech');
+    assert.strictEqual(cv.experience[0].period, '');
+    assert.ok(cv.experience[0].description?.includes('25%'));
+    const serialized = JSON.stringify(cv).toLowerCase();
+    assert.ok(!serialized.includes('leonardo'), 'Must not leak Leonardo data');
+    assert.ok(!serialized.includes('jaimes'), 'Must not leak Jaimes data');
+  });
+
+  it('buildPdfFilename_uses_candidate_name_and_never_hardcodes_leonardo', () => {
+    const filename = service.buildPdfFilename('Armando Russi', 'cv', 'Acme Corp', 'en', '2026-12-08');
+    assert.strictEqual(filename, 'armando_russi_cv_acme_corp_2026-12-08_en.pdf');
+    assert.ok(!filename.includes('leonardo'), 'Filename must not hardcode leonardo');
+  });
+
+  it('getOrAdaptApplication_reuses_cached_result_and_invalidates_on_key_change', async () => {
+    let calls = 0;
+    const orig = service.adaptCvAndCoverLetter.bind(service);
+    service.adaptCvAndCoverLetter = async (input) => {
+      calls += 1;
+      return orig(input);
+    };
+
+    try {
+      const first = await service.getOrAdaptApplication('t1:j1:p1:en:v1', {
+        jobDescription: 'Senior UX Designer for Design System.',
+        companyName: 'Acme Corp',
+        lang: 'en',
+        baseCv: mockCvData,
+      });
+      const second = await service.getOrAdaptApplication('t1:j1:p1:en:v1', {
+        jobDescription: 'Senior UX Designer for Design System.',
+        companyName: 'Acme Corp',
+        lang: 'en',
+        baseCv: mockCvData,
+      });
+      const third = await service.getOrAdaptApplication('t1:j1:p1:en:v2', {
+        jobDescription: 'Senior UX Designer for Design System.',
+        companyName: 'Acme Corp',
+        lang: 'en',
+        baseCv: mockCvData,
+      });
+
+      assert.strictEqual(first, second, 'Same cache key should return cached result');
+      assert.notStrictEqual(first, third, 'Updated profile version key should invalidate cache');
+      assert.strictEqual(calls, 2, 'Should invoke adaptCvAndCoverLetter only twice');
+    } finally {
+      service.adaptCvAndCoverLetter = orig;
+    }
+  });
 });
 

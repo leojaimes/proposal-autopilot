@@ -1,6 +1,7 @@
-import { Component, ChangeDetectionStrategy, inject, signal, computed, effect, HostListener } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, signal, computed, effect, HostListener, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ReportService } from '../../core/services/report.service';
 import { PipelineStateService } from '../../core/services/pipeline-state.service';
 import { JobReportItem } from '../../core/models/pipeline.model';
@@ -543,6 +544,45 @@ export class DispatchTerminalComponent {
   public readonly isDownloadingCoverLetter = signal<boolean>(false);
   public readonly tailoredApplicationLang = signal<'en' | 'es'>('en');
   public readonly copiedTailoredLetter = signal<boolean>(false);
+  public readonly pdfPreviewDocType = signal<'cv' | 'cover_letter' | null>(null);
+  public readonly pdfPreviewUrl = signal<SafeResourceUrl | null>(null);
+  public readonly isLoadingPdfPreview = signal<boolean>(false);
+  private readonly sanitizer = inject(DomSanitizer);
+  private rawPdfPreviewObjectUrl: string | null = null;
+
+  public previewPdf(job: JobReportItem, docType: 'cv' | 'cover_letter'): void {
+    if (!job || !job.id || this.isLoadingPdfPreview()) return;
+    this.isLoadingPdfPreview.set(true);
+    this.pdfPreviewDocType.set(docType);
+
+    const obs = docType === 'cv'
+      ? this.report.fetchCvPdfBlob(job.id, this.tailoredApplicationLang())
+      : this.report.fetchCoverLetterPdfBlob(job.id, this.tailoredApplicationLang());
+
+    obs.subscribe({
+      next: (blob) => {
+        if (this.rawPdfPreviewObjectUrl) {
+          window.URL.revokeObjectURL(this.rawPdfPreviewObjectUrl);
+        }
+        this.rawPdfPreviewObjectUrl = window.URL.createObjectURL(blob);
+        this.pdfPreviewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.rawPdfPreviewObjectUrl));
+        this.isLoadingPdfPreview.set(false);
+      },
+      error: (err) => {
+        console.error('Error al previsualizar PDF:', err);
+        this.isLoadingPdfPreview.set(false);
+      },
+    });
+  }
+
+  public closePdfPreview(): void {
+    if (this.rawPdfPreviewObjectUrl) {
+      window.URL.revokeObjectURL(this.rawPdfPreviewObjectUrl);
+      this.rawPdfPreviewObjectUrl = null;
+    }
+    this.pdfPreviewUrl.set(null);
+    this.pdfPreviewDocType.set(null);
+  }
 
   public setTailoredLang(lang: 'en' | 'es'): void {
     this.tailoredApplicationLang.set(lang);

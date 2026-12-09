@@ -440,20 +440,41 @@ export class ReportService {
     }>(url, { lang });
   }
 
-  public downloadCvPdf(jobId: string, companyName?: string, lang: 'en' | 'es' = 'en') {
+  private buildPdfDownloadName(
+    docType: 'cv' | 'cover_letter',
+    companyName?: string,
+    lang: 'en' | 'es' = 'en',
+  ): string {
+    const rawPersona = this.pipeline.activeProfile()?.name || 'candidate';
+    const cleanCandidate = rawPersona.split(':')[0].toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'candidate';
+    const cleanCompany = (companyName || 'empresa').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'empresa';
+    const dateFormatted = new Date().toISOString().split('T')[0];
+    return `${cleanCandidate}_${docType}_${cleanCompany}_${dateFormatted}_${lang}.pdf`;
+  }
+
+  public fetchCvPdfBlob(jobId: string, lang: 'en' | 'es' = 'en') {
     const personaName = this.pipeline.activeProfile()?.name || '';
     const url = personaName
-      ? `${this.baseUrl}/jobs/${jobId}/cv-pdf?lang=${lang}&personaName=${encodeURIComponent(personaName)}`
-      : `${this.baseUrl}/jobs/${jobId}/cv-pdf?lang=${lang}`;
+      ? `${this.baseUrl}/jobs/${jobId}/cv-pdf?lang=${lang}&inline=true&personaName=${encodeURIComponent(personaName)}`
+      : `${this.baseUrl}/jobs/${jobId}/cv-pdf?lang=${lang}&inline=true`;
+    return this.http.get(url, { responseType: 'blob' });
+  }
 
-    return this.http.get(url, { responseType: 'blob' }).pipe(
+  public fetchCoverLetterPdfBlob(jobId: string, lang: 'en' | 'es' = 'en') {
+    const personaName = this.pipeline.activeProfile()?.name || '';
+    const url = personaName
+      ? `${this.baseUrl}/jobs/${jobId}/cover-letter-pdf?lang=${lang}&inline=true&personaName=${encodeURIComponent(personaName)}`
+      : `${this.baseUrl}/jobs/${jobId}/cover-letter-pdf?lang=${lang}&inline=true`;
+    return this.http.get(url, { responseType: 'blob' });
+  }
+
+  public downloadCvPdf(jobId: string, companyName?: string, lang: 'en' | 'es' = 'en') {
+    return this.fetchCvPdfBlob(jobId, lang).pipe(
       tap((blob) => {
         const blobUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = blobUrl;
-        const cleanCompany = (companyName || 'empresa').toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const dateFormatted = new Date().toISOString().split('T')[0];
-        a.download = `leonardo_jaimes_cv_${cleanCompany}_${dateFormatted}_${lang}.pdf`;
+        a.download = this.buildPdfDownloadName('cv', companyName, lang);
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -463,19 +484,12 @@ export class ReportService {
   }
 
   public downloadCoverLetterPdf(jobId: string, companyName?: string, lang: 'en' | 'es' = 'en') {
-    const personaName = this.pipeline.activeProfile()?.name || '';
-    const url = personaName
-      ? `${this.baseUrl}/jobs/${jobId}/cover-letter-pdf?lang=${lang}&personaName=${encodeURIComponent(personaName)}`
-      : `${this.baseUrl}/jobs/${jobId}/cover-letter-pdf?lang=${lang}`;
-
-    return this.http.get(url, { responseType: 'blob' }).pipe(
+    return this.fetchCoverLetterPdfBlob(jobId, lang).pipe(
       tap((blob) => {
         const blobUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = blobUrl;
-        const cleanCompany = (companyName || 'empresa').toLowerCase().replace(/[^a-z0-9]/g, '_');
-        const dateFormatted = new Date().toISOString().split('T')[0];
-        a.download = `leonardo_jaimes_cover_letter_${cleanCompany}_${dateFormatted}_${lang}.pdf`;
+        a.download = this.buildPdfDownloadName('cover_letter', companyName, lang);
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);

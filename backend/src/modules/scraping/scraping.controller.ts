@@ -1647,19 +1647,45 @@ isActive: true,
     };
   }
 
-  /**
-   * POST /api/scraping/jobs/:id/tailor-application
-   * Adapta el CV ATS y genera la Cover Letter gemela empalmada con la vacante (Paridad con Publications).
-   */
-  @Post('jobs/:id/tailor-application')
-  async tailorApplication(
-    @Param('id') jobId: string,
-    @Body() body: { lang?: 'en' | 'es'; personaName?: string; customCvData?: BaseCvData },
-    @Query('personaName') personaNameQuery?: string,
-  ) {
-    const tenantId = this.tenantContext.getTenantId();
-    await this.resolveActiveProfile(body?.personaName || personaNameQuery);
+  private async resolveBaseCvForProfile(
+    tenantId: string,
+    activeProfile: any,
+    lang: 'en' | 'es',
+  ): Promise<BaseCvData> {
+    const storedCv = activeProfile?.baseCv as any;
+    if (storedCv?.translations?.[lang]) {
+      return storedCv.translations[lang];
+    }
+    if (!activeProfile) {
+      throw new BadRequestException('No existe un perfil activo o CV base configurado para este tenant.');
+    }
+    const tenantUser = await this.prisma.tenantUser.findFirst({
+      where: { tenantId },
+      select: { email: true },
+    });
+    return this.cvTailor.buildBaseCvFromProfile({
+      personaName: activeProfile.personaName,
+      roleTitle: activeProfile.roleTitle,
+      offerHeadline: activeProfile.offerHeadline,
+      targetAudience: activeProfile.targetAudience,
+      coreRoles: activeProfile.coreRoles,
+      hybridRoles: activeProfile.hybridRoles,
+      searchKeywords: activeProfile.searchKeywords,
+      ownerEmail: tenantUser?.email,
+      proofStories: activeProfile.proofStories || [],
+      lang,
+    });
+  }
 
+  private async resolveTailoredApplication(
+    tenantId: string,
+    jobId: string,
+    lang: 'en' | 'es',
+    personaName?: string,
+    customCvData?: BaseCvData,
+    forceRefresh = false,
+  ) {
+    const activeProfile = await this.resolveActiveProfile(personaName);
     const job = await this.prisma.jobPost.findFirst({
       where: { id: jobId, tenantId },
     });
@@ -1668,25 +1694,44 @@ isActive: true,
     }
 
     const companyName = (job.rawApifyPayload as any)?.companyName || undefined;
-    const lang = body?.lang || 'en';
+    const baseCvData = customCvData || (await this.resolveBaseCvForProfile(tenantId, activeProfile, lang));
+    const version = activeProfile?.updatedAt ? new Date(activeProfile.updatedAt).toISOString() : '0';
+    const cacheKey = `${tenantId}:${job.id}:${activeProfile?.id || 'none'}:${lang}:${version}`;
 
-    let baseCvData = body?.customCvData;
-    if (!baseCvData) {
-      const activeProfile = await this.prisma.positioningProfile.findFirst({
-        where: { tenantId, isActive: true },
-      });
-      const storedCv = activeProfile?.baseCv as any;
-      if (storedCv?.translations?.[lang]) {
-        baseCvData = storedCv.translations[lang];
-      }
-    }
+    const result = await this.cvTailor.getOrAdaptApplication(
+      cacheKey,
+      {
+        jobDescription: job.description,
+        companyName,
+        lang,
+        baseCv: baseCvData,
+      },
+      forceRefresh || Boolean(customCvData),
+    );
 
-    const result = await this.cvTailor.adaptCvAndCoverLetter({
-      jobDescription: job.description,
-      companyName,
+    return { job, result, cacheKey };
+  }
+
+  /**
+   * POST /api/scraping/jobs/:id/tailor-application
+   * Adapta el CV ATS y genera la Cover Letter gemela empalmada con la vacante (Paridad con Publications).
+   */
+  @Post('jobs/:id/tailor-application')
+  async tailorApplication(
+    @Param('id') jobId: string,
+    @Body() body: { lang?: 'en' | 'es'; personaName?: string; customCvData?: BaseCvData; forceRefresh?: boolean },
+    @Query('personaName') personaNameQuery?: string,
+  ) {
+    const tenantId = this.tenantContext.getTenantId();
+    const lang = (body?.lang === 'es' ? 'es' : 'en') as 'en' | 'es';
+    const { job, result } = await this.resolveTailoredApplication(
+      tenantId,
+      jobId,
       lang,
-      baseCv: baseCvData,
-    });
+      body?.personaName || personaNameQuery,
+      body?.customCvData,
+      Boolean(body?.forceRefresh),
+    );
 
     return {
       success: true,
@@ -1708,40 +1753,32 @@ isActive: true,
     @Param('id') jobId: string,
     @Query('lang') langQuery: string,
     @Query('personaName') personaNameQuery: string,
+    @Query('inline') inlineQuery: string,
     @Res() res: Response,
   ) {
     const tenantId = this.tenantContext.getTenantId();
-    const job = await this.prisma.jobPost.findFirst({
-      where: { id: jobId, tenantId },
-    });
-    if (!job) {
-      throw new NotFoundException(`Job con ID ${jobId} no encontrado`);
-    }
-
-    const companyName = (job.rawApifyPayload as any)?.companyName || 'empresa';
     const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
-
-    const activeProfile = await this.prisma.positioningProfile.findFirst({
-      where: { tenantId, isActive: true },
-    });
-    const storedCv = activeProfile?.baseCv as any;
-    const baseCvData = storedCv?.translations?.[lang];
-
-    const result = await this.cvTailor.adaptCvAndCoverLetter({
-      jobDescription: job.description,
-      companyName,
+    const { result, cacheKey } = await this.resolveTailoredApplication(
+      tenantId,
+      jobId,
       lang,
-      baseCv: baseCvData,
-    });
+      personaNameQuery,
+    );
 
-    const pdfBuffer = await this.cvTailor.generateCvPdf(result.adaptedCv);
-    const dateFormatted = new Date().toISOString().split('T')[0];
-    const safeCompany = result.detectedCompany.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    const filename = `leonardo_jaimes_cv_${safeCompany}_${dateFormatted}_${lang}.pdf`;
+    const pdfBuffer = await this.cvTailor.getOrGeneratePdf(`${cacheKey}:cv`, () =>
+      this.cvTailor.generateCvPdf(result.adaptedCv),
+    );
+    const filename = this.cvTailor.buildPdfFilename(
+      result.adaptedCv.profile.name,
+      'cv',
+      result.detectedCompany,
+      lang,
+    );
+    const disposition = inlineQuery === 'true' ? 'inline' : 'attachment';
 
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
       'Content-Length': String(pdfBuffer.length),
     });
     res.end(pdfBuffer);
@@ -1756,44 +1793,36 @@ isActive: true,
     @Param('id') jobId: string,
     @Query('lang') langQuery: string,
     @Query('personaName') personaNameQuery: string,
+    @Query('inline') inlineQuery: string,
     @Res() res: Response,
   ) {
     const tenantId = this.tenantContext.getTenantId();
-    const job = await this.prisma.jobPost.findFirst({
-      where: { id: jobId, tenantId },
-    });
-    if (!job) {
-      throw new NotFoundException(`Job con ID ${jobId} no encontrado`);
-    }
-
-    const companyName = (job.rawApifyPayload as any)?.companyName || 'empresa';
     const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
-
-    const activeProfile = await this.prisma.positioningProfile.findFirst({
-      where: { tenantId, isActive: true },
-    });
-    const storedCv = activeProfile?.baseCv as any;
-    const baseCvData = storedCv?.translations?.[lang];
-
-    const result = await this.cvTailor.adaptCvAndCoverLetter({
-      jobDescription: job.description,
-      companyName,
+    const { result, cacheKey } = await this.resolveTailoredApplication(
+      tenantId,
+      jobId,
       lang,
-      baseCv: baseCvData,
-    });
-
-    const pdfBuffer = await this.cvTailor.generateCoverLetterPdf(
-      result.adaptedCv.profile,
-      result.coverLetter,
-      result.detectedCompany,
+      personaNameQuery,
     );
-    const dateFormatted = new Date().toISOString().split('T')[0];
-    const safeCompany = result.detectedCompany.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    const filename = `leonardo_jaimes_cover_letter_${safeCompany}_${dateFormatted}_${lang}.pdf`;
+
+    const pdfBuffer = await this.cvTailor.getOrGeneratePdf(`${cacheKey}:cl`, () =>
+      this.cvTailor.generateCoverLetterPdf(
+        result.adaptedCv.profile,
+        result.coverLetter,
+        result.detectedCompany,
+      ),
+    );
+    const filename = this.cvTailor.buildPdfFilename(
+      result.adaptedCv.profile.name,
+      'cover_letter',
+      result.detectedCompany,
+      lang,
+    );
+    const disposition = inlineQuery === 'true' ? 'inline' : 'attachment';
 
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Disposition': `${disposition}; filename="${filename}"`,
       'Content-Length': String(pdfBuffer.length),
     });
     res.end(pdfBuffer);
@@ -1877,8 +1906,7 @@ isActive: true,
 
     // 4. Adaptar CV ATS y redactar Carta de Presentación en idioma objetivo (EN / ES)
     const lang = (body.lang === 'es' ? 'es' : 'en') as 'en' | 'es';
-    const storedCv = activeProfile?.baseCv as any;
-    const baseCvData = storedCv?.translations?.[lang];
+    const baseCvData = await this.resolveBaseCvForProfile(tenantId, activeProfile, lang);
 
     const adaptedResult = await this.cvTailor.adaptCvAndCoverLetter({
       jobDescription: extracted.description,

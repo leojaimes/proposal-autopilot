@@ -962,6 +962,18 @@
                     }
                   </button>
 
+                  <button (click)="previewPdf(current, 'cv')"
+                          [disabled]="isLoadingPdfPreview()"
+                          class="py-2.5 px-3.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer">
+                    <span>Previsualizar CV PDF</span>
+                  </button>
+
+                  <button (click)="previewPdf(current, 'cover_letter')"
+                          [disabled]="isLoadingPdfPreview()"
+                          class="py-2.5 px-3.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer">
+                    <span>Previsualizar Carta PDF</span>
+                  </button>
+
                   <button (click)="copyTailoredCoverLetter(current.tailoredCoverLetter)"
                           class="py-2.5 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.1] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer">
                     @if (copiedTailoredLetter()) {
@@ -973,6 +985,47 @@
                     }
                   </button>
                 </div>
+
+                @if (pdfPreviewDocType()) {
+                  <div class="rounded-xl bg-[#080b13] border border-cyan-500/30 overflow-hidden shadow-lg">
+                    <div class="flex items-center justify-between px-3.5 py-2 bg-[#0f131d] border-b border-white/[0.06] text-xs">
+                      <div class="flex items-center gap-2">
+                        <span class="font-bold text-cyan-300">
+                          Previsualizador PDF: {{ pdfPreviewDocType() === 'cv' ? 'CV ATS' : 'Cover Letter ATS' }}
+                        </span>
+                        <button (click)="previewPdf(current, 'cv')"
+                                [class.bg-cyan-500]="pdfPreviewDocType() === 'cv'"
+                                [class.text-slate-950]="pdfPreviewDocType() === 'cv'"
+                                class="px-2 py-0.5 rounded text-[10px] font-bold border border-white/10 transition-colors cursor-pointer">
+                          CV
+                        </button>
+                        <button (click)="previewPdf(current, 'cover_letter')"
+                                [class.bg-indigo-500]="pdfPreviewDocType() === 'cover_letter'"
+                                [class.text-white]="pdfPreviewDocType() === 'cover_letter'"
+                                class="px-2 py-0.5 rounded text-[10px] font-bold border border-white/10 transition-colors cursor-pointer">
+                          Carta
+                        </button>
+                      </div>
+                      <button (click)="closePdfPreview()"
+                              class="text-slate-400 hover:text-white text-[11px] font-bold px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 cursor-pointer">
+                        Cerrar ✕
+                      </button>
+                    </div>
+                    @if (isLoadingPdfPreview()) {
+                      <div class="h-[460px] flex items-center justify-center text-xs text-cyan-300 gap-2">
+                        <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                        </svg>
+                        <span>Renderizando PDF vectorial...</span>
+                      </div>
+                    } @else if (pdfPreviewUrl()) {
+                      <iframe [src]="pdfPreviewUrl()"
+                              title="PDF Preview"
+                              class="w-full h-[540px] bg-white border-0"></iframe>
+                    }
+                  </div>
+                }
 
                 <!-- Tailored Cover Letter Paragraphs Container -->
                 <div class="p-4 rounded-xl bg-[#080b13] border border-white/[0.08] text-xs text-slate-200 leading-relaxed space-y-2.5 font-sans select-all">

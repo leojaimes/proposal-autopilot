@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 
 export interface ProfileData {
   name: string;
@@ -440,6 +440,117 @@ export class CvTailorService {
   private readonly geminiApiKey =
     process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_KEY || process.env.AI_STUDIO_API_KEY;
   private readonly geminiModel = process.env.GEMINI_MODEL || 'gemini-1.5-flash';
+  private readonly applicationCache = new Map<string, AiAdaptationResult>();
+  private readonly pdfCache = new Map<string, Buffer>();
+
+  public async getOrAdaptApplication(
+    cacheKey: string,
+    input: Parameters<CvTailorService['adaptCvAndCoverLetter']>[0],
+    forceRefresh = false,
+  ): Promise<AiAdaptationResult> {
+    if (!forceRefresh && this.applicationCache.has(cacheKey)) {
+      return this.applicationCache.get(cacheKey)!;
+    }
+    const result = await this.adaptCvAndCoverLetter(input);
+    if (this.applicationCache.size >= 200) {
+      const oldestKey = this.applicationCache.keys().next().value;
+      if (oldestKey) this.applicationCache.delete(oldestKey);
+    }
+    this.applicationCache.set(cacheKey, result);
+    return result;
+  }
+
+  public async getOrGeneratePdf(
+    pdfCacheKey: string,
+    generator: () => Promise<Buffer>,
+    forceRefresh = false,
+  ): Promise<Buffer> {
+    if (!forceRefresh && this.pdfCache.has(pdfCacheKey)) {
+      return this.pdfCache.get(pdfCacheKey)!;
+    }
+    const buffer = await generator();
+    if (this.pdfCache.size >= 200) {
+      const oldestKey = this.pdfCache.keys().next().value;
+      if (oldestKey) this.pdfCache.delete(oldestKey);
+    }
+    this.pdfCache.set(pdfCacheKey, buffer);
+    return buffer;
+  }
+
+  public buildPdfFilename(
+    candidateName: string,
+    docType: 'cv' | 'cover_letter',
+    companyName: string,
+    lang: 'en' | 'es',
+    dateStr?: string,
+  ): string {
+    const slugify = (val: string, fallback: string) =>
+      (val || fallback).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || fallback;
+    const safeCandidate = slugify(candidateName, 'candidate');
+    const safeCompany = slugify(companyName, 'company');
+    const dateFormatted = dateStr || new Date().toISOString().split('T')[0];
+    return `${safeCandidate}_${docType}_${safeCompany}_${dateFormatted}_${lang}.pdf`;
+  }
+
+  public buildBaseCvFromProfile(profile: {
+    personaName?: string;
+    roleTitle?: string;
+    offerHeadline?: string;
+    targetAudience?: string;
+    coreRoles?: string[];
+    hybridRoles?: string[];
+    searchKeywords?: string[];
+    ownerEmail?: string;
+    proofStories?: Array<{
+      keyCode?: string;
+      companyOrProduct: string;
+      impactMetric: string;
+      description?: string;
+      domainTags?: string[];
+    }>;
+    lang?: 'en' | 'es';
+  }): BaseCvData {
+    const name = profile?.personaName?.trim();
+    const email = profile?.ownerEmail?.trim() || '';
+    if (!name && !email) {
+      throw new BadRequestException('No existe información de perfil suficiente para construir el CV.');
+    }
+
+    const isEs = profile.lang === 'es';
+    const role = profile.roleTitle?.trim() || profile.coreRoles?.[0] || (isEs ? 'Consultor' : 'Consultant');
+    const rawSummary = (profile.offerHeadline || profile.targetAudience || '').replace(/\s+/g, ' ').trim();
+    const summaryText = rawSummary.length > 600 ? `${rawSummary.slice(0, 597)}...` : rawSummary;
+
+    const skills_technical: SkillCategory[] = [];
+    const roleItems = [...new Set([...(profile.coreRoles || []), ...(profile.hybridRoles || [])])].filter(Boolean);
+    if (roleItems.length > 0) {
+      skills_technical.push({ category: isEs ? 'Especialidades' : 'Core Roles', items: roleItems });
+    }
+    const domainItems = [...new Set([
+      ...(profile.searchKeywords || []),
+      ...((profile.proofStories || []).flatMap((s) => s.domainTags || [])),
+    ])].filter(Boolean);
+    if (domainItems.length > 0) {
+      skills_technical.push({ category: isEs ? 'Dominios y Herramientas' : 'Domains & Tools', items: domainItems.slice(0, 15) });
+    }
+
+    const experience: ExperienceItem[] = (profile.proofStories || []).map((story) => ({
+      title: story.keyCode?.replace(/_/g, ' ') || role,
+      period: '',
+      company: story.companyOrProduct,
+      location: '',
+      description: story.description && story.description !== story.impactMetric
+        ? `${story.impactMetric} — ${story.description}`
+        : story.impactMetric,
+    }));
+
+    return {
+      profile: { name: name || email, role, email, phone: '' },
+      summary: { text: summaryText || `${name || email} — ${role}` },
+      skills_technical,
+      experience,
+    };
+  }
 
   public async adaptCvAndCoverLetter(input: {
     jobDescription: string;
@@ -456,8 +567,12 @@ export class CvTailorService {
     baseCv?: BaseCvData;
   }): Promise<AiAdaptationResult> {
     const lang = input.lang || 'en';
-    const isEn = lang === 'en';
-    const base = input.baseCv || (isEn ? BASE_LEONARDO_CV_EN : BASE_LEONARDO_CV_ES);
+    if (!input.baseCv) {
+      throw new BadRequestException(
+        'No existe un CV base (baseCv) configurado para este perfil.',
+      );
+    }
+    const base = input.baseCv;
     const rawCompany = typeof input.companyName === 'object' && input.companyName !== null
       ? ((input.companyName as any).name || '')
       : (typeof input.companyName === 'string' ? input.companyName : '');
