@@ -941,8 +941,16 @@
                           }
                         </button>
                         <button type="button" (click)="previewPdf(current, 'technical')" [disabled]="isLoadingPdfPreview()"
-                                class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
-                          Previsualizar PDF
+                                class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                          @if (isLoadingPdfPreview() && pdfPreviewDocType() === 'technical') {
+                            <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                            </svg>
+                            <span>Renderizando PDF...</span>
+                          } @else {
+                            <span>Previsualizar PDF</span>
+                          }
                         </button>
                         <button type="button" (click)="downloadPdf(current)" [disabled]="isDownloadingPdf()"
                                 class="px-4 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
@@ -951,16 +959,37 @@
                         </button>
                       </div>
                     </div>
-                    @if (isLoadingPdfPreview() && pdfPreviewDocType() === 'technical') {
-                      <div class="h-80 rounded-2xl border border-white/[0.08] bg-[#0f131d] flex items-center justify-center text-xs font-mono text-cyan-300">
-                        Renderizando PDF vectorial...
+                    @if (isRegenerating()) {
+                      <div class="p-10 rounded-2xl bg-[#0f131d] border border-cyan-500/30 shadow-2xl space-y-4">
+                        <div class="flex items-center gap-3 text-cyan-300 text-xs font-mono font-bold">
+                          <svg class="w-5 h-5 animate-spin text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Generando Propuesta Técnica con IA para {{ current.jobTitle }}...</span>
+                        </div>
+                        <div class="space-y-2.5 animate-pulse">
+                          <div class="h-3 bg-white/[0.06] rounded w-3/4"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-full"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-5/6"></div>
+                        </div>
                       </div>
-                    } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'technical') {
-                      <iframe [src]="pdfPreviewUrl()" title="Propuesta Técnica PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                    } @else {
+                      @if (isLoadingPdfPreview() && pdfPreviewDocType() === 'technical') {
+                        <div class="h-80 rounded-2xl border border-cyan-500/30 bg-[#0f131d] flex items-center justify-center gap-2.5 text-xs font-mono text-cyan-300">
+                          <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Renderizando PDF vectorial...</span>
+                        </div>
+                      } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'technical') {
+                        <iframe [src]="pdfPreviewUrl()" title="Propuesta Técnica PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                      }
+                      <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
+                        {{ current.technicalProposal || 'Aún no hay propuesta técnica generada para este lead. Pulsa "Generar con IA".' }}
+                      </div>
                     }
-                    <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
-                      {{ current.technicalProposal || 'Aún no hay propuesta técnica generada para este lead. Pulsa "Generar con IA".' }}
-                    </div>
                   } @else if (activeDocumentTab() === 'ats_cv') {
                     <div class="flex flex-wrap items-center justify-between gap-3">
                       <h2 class="text-sm font-bold uppercase tracking-wider text-white font-headline">
@@ -969,13 +998,29 @@
                       <div class="flex flex-wrap items-center gap-2">
                         <button type="button" (click)="tailorApplication(current)" [disabled]="isTailoringApplication()"
                                 class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-                          <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
-                          <span>{{ isTailoringApplication() ? 'Generando con IA...' : (current.tailoredCoverLetter ? 'Regenerar con IA' : 'Generar con IA') }}</span>
+                          @if (isTailoringApplication()) {
+                            <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                            </svg>
+                            <span>Generando con IA...</span>
+                          } @else {
+                            <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
+                            <span>{{ current.tailoredCoverLetter ? 'Regenerar con IA' : 'Generar con IA' }}</span>
+                          }
                         </button>
                         @if (current.tailoredCoverLetter) {
                           <button type="button" (click)="previewPdf(current, 'cv')" [disabled]="isLoadingPdfPreview()"
-                                  class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold cursor-pointer">
-                            Previsualizar PDF
+                                  class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                            @if (isLoadingPdfPreview() && pdfPreviewDocType() === 'cv') {
+                              <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                              </svg>
+                              <span>Renderizando PDF...</span>
+                            } @else {
+                              <span>Previsualizar PDF</span>
+                            }
                           </button>
                           <button type="button" (click)="downloadCvPdf(current)" [disabled]="isDownloadingCv()"
                                   class="px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
@@ -984,7 +1029,22 @@
                         }
                       </div>
                     </div>
-                    @if (current.tailoredCoverLetter) {
+                    @if (isTailoringApplication()) {
+                      <div class="p-10 rounded-2xl bg-[#0f131d] border border-cyan-500/30 shadow-2xl space-y-4">
+                        <div class="flex items-center gap-3 text-cyan-300 text-xs font-mono font-bold">
+                          <svg class="w-5 h-5 animate-spin text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Adaptando tu CV ATS con IA según tu perfil y esta vacante...</span>
+                        </div>
+                        <div class="space-y-2.5 animate-pulse">
+                          <div class="h-3 bg-white/[0.06] rounded w-2/3"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-full"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-5/6"></div>
+                        </div>
+                      </div>
+                    } @else if (current.tailoredCoverLetter) {
                       @if (current.tailoredChanges && current.tailoredChanges.length > 0) {
                         <div class="flex flex-wrap gap-1.5">
                           @for (change of current.tailoredChanges; track change) {
@@ -993,8 +1053,12 @@
                         </div>
                       }
                       @if (isLoadingPdfPreview()) {
-                        <div class="h-80 rounded-2xl border border-white/[0.08] bg-[#0f131d] flex items-center justify-center text-xs font-mono text-cyan-300">
-                          Renderizando PDF vectorial...
+                        <div class="h-80 rounded-2xl border border-cyan-500/30 bg-[#0f131d] flex items-center justify-center gap-2.5 text-xs font-mono text-cyan-300">
+                          <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Renderizando PDF vectorial...</span>
                         </div>
                       } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'cv') {
                         <iframe [src]="pdfPreviewUrl()" title="CV PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
@@ -1016,8 +1080,16 @@
                       <div class="flex flex-wrap items-center gap-2">
                         <button type="button" (click)="tailorApplication(current)" [disabled]="isTailoringApplication()"
                                 class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
-                          <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
-                          <span>{{ isTailoringApplication() ? 'Generando con IA...' : (current.tailoredCoverLetter ? 'Regenerar con IA' : 'Generar con IA') }}</span>
+                          @if (isTailoringApplication()) {
+                            <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                            </svg>
+                            <span>Generando con IA...</span>
+                          } @else {
+                            <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
+                            <span>{{ current.tailoredCoverLetter ? 'Regenerar con IA' : 'Generar con IA' }}</span>
+                          }
                         </button>
                         @if (current.tailoredCoverLetter) {
                           <button type="button" (click)="copyTailoredCoverLetter(current.tailoredCoverLetter)"
@@ -1025,8 +1097,16 @@
                             {{ copiedTailoredLetter() ? 'Copiada ✓' : 'Copiar Carta Gemela' }}
                           </button>
                           <button type="button" (click)="previewPdf(current, 'cover_letter')" [disabled]="isLoadingPdfPreview()"
-                                  class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold cursor-pointer">
-                            Previsualizar PDF
+                                  class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                            @if (isLoadingPdfPreview() && pdfPreviewDocType() === 'cover_letter') {
+                              <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                              </svg>
+                              <span>Renderizando PDF...</span>
+                            } @else {
+                              <span>Previsualizar PDF</span>
+                            }
                           </button>
                           <button type="button" (click)="downloadCoverLetterPdf(current)" [disabled]="isDownloadingCoverLetter()"
                                   class="px-4 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
@@ -1035,7 +1115,22 @@
                         }
                       </div>
                     </div>
-                    @if (current.tailoredCoverLetter) {
+                    @if (isTailoringApplication()) {
+                      <div class="p-10 rounded-2xl bg-[#0f131d] border border-cyan-500/30 shadow-2xl space-y-4">
+                        <div class="flex items-center gap-3 text-cyan-300 text-xs font-mono font-bold">
+                          <svg class="w-5 h-5 animate-spin text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Redactando Carta de Presentación Gemela con IA según tu perfil...</span>
+                        </div>
+                        <div class="space-y-2.5 animate-pulse">
+                          <div class="h-3 bg-white/[0.06] rounded w-3/4"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-full"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-5/6"></div>
+                        </div>
+                      </div>
+                    } @else if (current.tailoredCoverLetter) {
                       <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
                         {{ current.tailoredCoverLetter }}
                       </div>
@@ -1066,10 +1161,27 @@
                         }
                       </button>
                     </div>
-                    <app-mermaid-viewer
-                      [code]="selectedJob()?.mermaidCode || 'flowchart TD\n  A[Auditoría de Requerimientos] --> B[Figma Tokens & Sistema de Diseño]\n  B --> C[Librería de Componentes Autolayout & Variantes]\n  C --> D[Zero-Friction Developer Handoff]'"
-                      [title]="'Roadmap de Ejecución · ' + (selectedJob()?.jobTitle || 'Walkthrough')">
-                    </app-mermaid-viewer>
+                    @if (isRegenerating()) {
+                      <div class="p-10 rounded-2xl bg-[#0f131d] border border-cyan-500/30 shadow-2xl space-y-4">
+                        <div class="flex items-center gap-3 text-cyan-300 text-xs font-mono font-bold">
+                          <svg class="w-5 h-5 animate-spin text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Generando Roadmap de Ejecución (Mermaid) con IA...</span>
+                        </div>
+                        <div class="space-y-2.5 animate-pulse">
+                          <div class="h-3 bg-white/[0.06] rounded w-1/2"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-3/4"></div>
+                          <div class="h-3 bg-white/[0.06] rounded w-2/3"></div>
+                        </div>
+                      </div>
+                    } @else {
+                      <app-mermaid-viewer
+                        [code]="selectedJob()?.mermaidCode || 'flowchart TD\n  A[Auditoría de Requerimientos] --> B[Figma Tokens & Sistema de Diseño]\n  B --> C[Librería de Componentes Autolayout & Variantes]\n  C --> D[Zero-Friction Developer Handoff]'"
+                        [title]="'Roadmap de Ejecución · ' + (selectedJob()?.jobTitle || 'Walkthrough')">
+                      </app-mermaid-viewer>
+                    }
                   }
                 </div>
               </div>
