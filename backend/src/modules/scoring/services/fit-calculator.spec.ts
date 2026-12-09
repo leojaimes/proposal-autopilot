@@ -396,4 +396,141 @@ describe('Adversarial & Edge-Case Scoring Engine Suite - Deductive Model', () =>
     assert.ok(result.overallScore <= 20, `Score esperado <= 20, obtenido: ${result.overallScore}`);
     assert.ok(result.capReason?.includes('EXPIRED_LISTING'));
   });
+
+  it('scores unverified client at 10%, verified new client ($0 / 0 hires) at 40%, and Login required at 50%', () => {
+    const base = {
+      title: 'Agentic Workflow Design for SaaS Platform',
+      description: 'Design autonomous AI agent workflows.',
+      activeQueries: userActiveQueries,
+      proposalsCount: 4,
+      postedDate: new Date(),
+    };
+
+    const unverified = fitCalculator.calculate({
+      ...base,
+      clientTotalSpend: 0,
+      isPaymentVerified: false,
+      paymentVerificationKnown: true,
+    });
+    assert.equal(unverified.clientQualityScore, 10);
+
+    const newVerified = fitCalculator.calculate({
+      ...base,
+      clientTotalSpend: 0,
+      clientTotalHiresCount: 0,
+      isPaymentVerified: true,
+      paymentVerificationKnown: true,
+    });
+    assert.equal(newVerified.clientQualityScore, 40);
+    assert.ok(newVerified.drags.some(d => d.includes('40%') || d.includes('sin historial')));
+
+    const loginRequired = fitCalculator.calculate({
+      ...base,
+      clientTotalSpend: 0,
+      isPaymentVerified: false,
+      paymentVerificationKnown: false,
+    });
+    assert.equal(loginRequired.clientQualityScore, 50);
+    assert.ok(loginRequired.drags.some(d => d.includes('Login required')));
+  });
+
+  it('scores proven high-trust client ($100k+, 4.99★ with 56 reviews, 67% hireRate, 5 open vs 129 hires / 33 active) at 100% with explicit drivers', () => {
+    const result = fitCalculator.calculate({
+      title: 'AI Product Design for SaaS Platform',
+      description: 'AI product design and Figma design system.',
+      activeQueries: userActiveQueries,
+      clientCountry: 'United States',
+      clientTotalSpend: 211236.47,
+      clientRating: 4.99,
+      clientFeedbackCount: 56,
+      clientHireRate: 67,
+      clientOpenJobsCount: 5,
+      clientActiveContractsCount: 33,
+      clientTotalHiresCount: 129,
+      isPaymentVerified: true,
+      paymentVerificationKnown: true,
+      proposalsCount: 4,
+      postedDate: new Date(),
+    });
+
+    assert.equal(result.clientQualityScore, 100);
+    assert.ok(result.drivers.some(d => d.includes('56 reseñas')));
+    assert.ok(result.drivers.some(d => d.includes('67%')));
+    assert.ok(result.drivers.some(d => d.includes('129') && d.includes('33')));
+  });
+
+  it('penalizes window-shopper client (<25% hireRate or >=5 open jobs with <=1 hire) regardless of prior spend', () => {
+    const result = fitCalculator.calculate({
+      title: 'AI Product Design for SaaS Platform',
+      description: 'AI product design and Figma design system.',
+      activeQueries: userActiveQueries,
+      clientCountry: 'United States',
+      clientTotalSpend: 50000,
+      clientRating: 4.6,
+      clientFeedbackCount: 6,
+      clientHireRate: 15,
+      clientOpenJobsCount: 8,
+      clientActiveContractsCount: 0,
+      clientTotalHiresCount: 1,
+      isPaymentVerified: true,
+      paymentVerificationKnown: true,
+      proposalsCount: 4,
+      postedDate: new Date(),
+    });
+
+    assert.ok(result.clientQualityScore <= 35, `Expected <= 35 for window-shopper, got ${result.clientQualityScore}`);
+    assert.ok(result.drags.some(d => d.includes('15%')));
+    assert.ok(result.drags.some(d => d.includes('8 vacantes abiertas')));
+  });
+
+  it('caps severely below-minimum declared rates, deducts moderately below, and ignores undeclared budgets', () => {
+    const common = {
+      title: 'Senior AI Product Design & Agentic Workflow Design Lead',
+      description: 'Lead AI product design and Figma design system.',
+      activeQueries: userActiveQueries,
+      clientCountry: 'United States',
+      clientTotalSpend: 211236,
+      clientRating: 4.99,
+      clientFeedbackCount: 56,
+      clientHireRate: 67,
+      clientOpenJobsCount: 5,
+      clientActiveContractsCount: 33,
+      clientTotalHiresCount: 129,
+      isPaymentVerified: true,
+      paymentVerificationKnown: true,
+      proposalsCount: 4,
+      postedDate: new Date(),
+      minHourlyRate: 125,
+      minBudgetFixed: 5000,
+    };
+
+    const severeHourly = fitCalculator.calculate({
+      ...common,
+      budgetType: 'HOURLY',
+      hourlyMin: 10,
+      hourlyMax: 30,
+    });
+    assert.equal(severeHourly.isCapped, true);
+    assert.ok(severeHourly.overallScore <= 35);
+    assert.ok(severeHourly.capReason?.includes('RATE_BELOW_MIN'));
+
+    const moderateHourly = fitCalculator.calculate({
+      ...common,
+      budgetType: 'HOURLY',
+      hourlyMin: 60,
+      hourlyMax: 85,
+    });
+    assert.equal(moderateHourly.isCapped, false);
+    assert.equal(moderateHourly.overallScore, 85);
+    assert.ok(moderateHourly.drags.some(d => d.includes('$85/h') && d.includes('$125/h')));
+
+    const undeclared = fitCalculator.calculate({
+      ...common,
+      budgetType: 'HOURLY',
+      hourlyMin: null,
+      hourlyMax: null,
+    });
+    assert.equal(undeclared.isCapped, false);
+    assert.equal(undeclared.overallScore, 100);
+  });
 });

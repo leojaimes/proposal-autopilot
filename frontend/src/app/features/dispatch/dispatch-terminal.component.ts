@@ -394,39 +394,71 @@ export class DispatchTerminalComponent {
     };
   }
 
-  public getClientBadge(job: JobReportItem): { label: string; class: string; subtitle: string; desc: string } {
+  public getClientBadge(job: JobReportItem): { label: string; class: string; scoreClass: string; barClass: string; subtitle: string; desc: string } {
     const score = job.clientQualityScore ?? 0;
     const spend = job.clientTotalSpent || 0;
-    let label = 'Historial Nuevo';
+    const hires = job.clientTotalHiresCount ?? null;
+    const active = job.clientActiveContractsCount ?? null;
+    const open = job.clientOpenJobsCount ?? null;
+    const hireRate = job.clientHireRate ?? null;
+    const reviews = job.clientFeedbackCount ?? null;
+    const isLoginHidden = job.paymentVerificationKnown === false && job.platform !== 'LINKEDIN';
+
+    let label = 'Cautela · Sin Historial';
     let cls = 'bg-[#2b1f09] text-[#fbbf24] border border-[#543b0c]';
-    if (spend >= 100000) {
-      label = `Top Tier / +$${Math.round(spend / 1000)}k`;
+    let scoreClass = 'text-[#fbbf24]';
+    let barClass = 'bg-[#fbbf24]';
+
+    if (isLoginHidden) {
+      label = 'Login Required';
+    } else if (job.verifiedPayment === 'No' && job.platform !== 'LINKEDIN') {
+      label = 'Pago No Verificado';
+      cls = 'bg-[#2d0f16] text-[#fb7185] border border-[#611c2b]';
+      scoreClass = 'text-[#fb7185]';
+      barClass = 'bg-[#fb7185]';
+    } else if (score >= 75) {
+      label = spend >= 20000 ? `Top Tier / +$${Math.round(spend / 1000)}k` : `Solvencia Alta`;
       cls = 'bg-[#062c21] text-[#34d399] border border-[#0d4f3b]';
-    } else if (spend >= 20000) {
-      label = `Top Tier / +$${Math.round(spend / 1000)}k`;
-      cls = 'bg-[#062c21] text-[#34d399] border border-[#0d4f3b]';
-    } else if (spend >= 5000) {
-      label = `Inversión $${Math.round(spend / 1000)}k`;
-      cls = 'bg-[#062c21] text-[#34d399] border border-[#0d4f3b]';
+      scoreClass = 'text-[#34d399]';
+      barClass = 'bg-[#34d399]';
+    } else if (score < 40) {
+      label = hireRate != null && hireRate < 25 ? 'Bajo Cierre' : 'Riesgo Cliente';
+      cls = 'bg-[#2d0f16] text-[#fb7185] border border-[#611c2b]';
+      scoreClass = 'text-[#fb7185]';
+      barClass = 'bg-[#fb7185]';
+    } else if (spend > 0) {
+      label = spend >= 5000 ? `Inversión $${Math.round(spend / 1000)}k` : 'Historial Mixto';
     } else if (job.verifiedPayment === 'Yes') {
-      label = 'Pago Verificado';
-      cls = 'bg-[#062c21] text-[#34d399] border border-[#0d4f3b]';
+      label = 'Pago Verificado · Nuevo';
     }
 
-    let desc = '';
-    if (spend >= 5000) {
-      desc = `Tasa de solvencia probada: +$${Math.round(spend).toLocaleString()} USD invertidos, ${job.clientRating > 0 ? job.clientRating.toFixed(1) + '★ reputación' : 'cliente solvente'}.`;
-    } else if (spend > 0) {
-      desc = `Inversión total $${spend.toLocaleString()} USD, ${job.clientRating > 0 ? job.clientRating.toFixed(1) + '★ reputación' : 'pago verificado'}.`;
+    const parts: string[] = [];
+    if (isLoginHidden) {
+      parts.push('Datos del cliente ocultos en Upwork (Login required).');
+    } else if (spend === 0 && (hires == null || hires === 0)) {
+      parts.push(
+        job.verifiedPayment === 'Yes'
+          ? 'Pago verificado, pero cliente nuevo sin contrataciones previas registradas.'
+          : 'Método de pago no verificado y sin contrataciones previas.',
+      );
     } else {
-      desc = `Cliente nuevo en Upwork sin contrataciones previas registradas.`;
+      if (spend > 0) parts.push(`$${Math.round(spend).toLocaleString()} USD gastados`);
+      if (hires != null) parts.push(`${hires} contrataciones`);
+      if (active != null) parts.push(`${active} activos`);
+      if (open != null) parts.push(`${open} abiertas`);
+      if (hireRate != null) parts.push(`${hireRate}% contratación`);
+      if (job.clientRating > 0) {
+        parts.push(reviews != null ? `${job.clientRating.toFixed(2)}★ (${reviews} reseñas)` : `${job.clientRating.toFixed(1)}★`);
+      }
     }
 
     return {
       label,
       class: cls,
+      scoreClass,
+      barClass,
       subtitle: `${score}% Solvencia`,
-      desc
+      desc: parts.join(' · '),
     };
   }
 

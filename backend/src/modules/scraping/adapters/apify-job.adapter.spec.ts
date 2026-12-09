@@ -120,5 +120,48 @@ describe('ApifyJobAdapter - Unit Test Suite', () => {
     assert.strictEqual(normalized.isPaymentVerified, true);
     assert.deepStrictEqual(normalized.skills, ['NestJS', 'Angular']);
   });
+
+  it('extracts buyer feedbackCount, openJobsCount, activeContractsCount, and totalHiresCount from Upwork raw payload', () => {
+    const rawWithClientTrust = {
+      upwork_job_id: '2128260491415618194',
+      title: 'Product Designer for Software Startup',
+      job_detail: 'B2B SaaS compliance dashboard.',
+      isPaymentMethodVerified: true,
+      buyer: {
+        stats: {
+          score: 4.99,
+          totalCharges: { amount: 211236.47 },
+          feedbackCount: 56,
+          totalAssignments: 129,
+          totalJobsWithHires: 73,
+          activeAssignmentsCount: 33,
+        },
+        jobs: { openCount: 5 },
+        location: { country: 'United States', city: 'Sacramento' },
+      },
+    };
+
+    const normalized = adapter.normalizeRaw(rawWithClientTrust);
+    assert.strictEqual(normalized.clientFeedbackCount, 56);
+    assert.strictEqual(normalized.clientOpenJobsCount, 5);
+    assert.strictEqual(normalized.clientActiveContractsCount, 33);
+    assert.strictEqual(normalized.clientTotalHiresCount, 129);
+  });
+
+  it('parses string hourly budget ranges like "10.0-30.0" into hourlyMin and hourlyMax', () => {
+    const rawWithStringBudget = {
+      upwork_job_id: '2128260491415618194',
+      title: 'Product Designer for Software Startup',
+      job_detail: 'B2B SaaS compliance dashboard.',
+      budget_type: 'HOURLY',
+      budget: '10.0-30.0',
+    };
+
+    const normalized = adapter.normalizeRaw(rawWithStringBudget);
+    assert.strictEqual(normalized.budgetType, 'HOURLY');
+    assert.strictEqual(normalized.hourlyMin, 10);
+    assert.strictEqual(normalized.hourlyMax, 30);
+    assert.strictEqual(normalized.budgetFixed, null);
+  });
 });
 

@@ -36,6 +36,12 @@ export interface JobReportItem {
   skillScore?: number;
   aiFeasibilityScore?: number;
   clientQualityScore?: number;
+  clientHireRate?: number | null;
+  clientFeedbackCount?: number | null;
+  clientOpenJobsCount?: number | null;
+  clientActiveContractsCount?: number | null;
+  clientTotalHiresCount?: number | null;
+  paymentVerificationKnown?: boolean;
   recencyScore?: number;
   isCapped?: boolean;
   capReason?: string | null;

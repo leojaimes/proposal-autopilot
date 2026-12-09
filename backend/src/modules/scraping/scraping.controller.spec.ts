@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { buildMonotonicJobUpdateData, needsTaxonomyReprocessing, resolveJobPlatform, ScrapingController } from './scraping.controller';
+import { buildFitCalculationInput, buildMonotonicJobUpdateData, needsTaxonomyReprocessing, resolveJobPlatform, ScrapingController } from './scraping.controller';
+import { FitCalculatorService } from '../scoring/services/fit-calculator.service';
+import { RoleClassifierService } from '../scoring/services/role-classifier.service';
 
 test('reprocesses jobs without a primary taxonomy assignment', () => {
   assert.equal(needsTaxonomyReprocessing(undefined), true);
@@ -70,7 +72,7 @@ test('persists platform, effective provider, and costUsd on BatchRun when a run 
   try {
     const controller = Object.assign(Object.create(ScrapingController.prototype), {
       logger: { log: () => {}, warn: () => {}, error: () => {} },
-      progressService: { emitProgress: () => {} },
+      progressService: { emitProgress: () => {}, getLatestEvent: () => null },
       lambdaUpworkScraper: { scrapeJobs: async () => [] },
       apifyService: {
         runUpworkScraperWithMeta: async () => ({
@@ -432,4 +434,184 @@ test('preserves baseCostUsd and completes safely without updating jobs when Apif
   assert.deepEqual(res.refreshedJobIds, []);
   assert.equal(updateCalled, false);
   assert.ok(warnMsg.includes('Apify 503 timeout'));
+});
+
+test('buildFitCalculationInput preserves geoFilterMode, searchKeywords, client hiring metrics, and monotonic known flags', () => {
+  const postedAt = new Date('2026-12-08T10:00:00.000Z');
+  const input = buildFitCalculationInput({
+    job: {
+      title: 'Senior AI UX Architect',
+      description: 'Design AI agent workflows',
+      clientTotalSpend: 25000,
+      clientRating: 4.9,
+      clientCountry: 'Spain',
+      proposalsCount: 4,
+      proposalsCountKnown: true,
+      isPaymentVerified: true,
+      postedAt,
+      postedAtKnown: true,
+      rawApifyPayload: {
+        client_activity: {
+          totalHired: 12,
+          numberOfPositionsToHire: 2,
+          totalInvitedToInterview: 5,
+        },
+      },
+    },
+    normalized: {
+      skills: ['UX Architecture', 'AI'],
+      clientHireRate: 78,
+      clientFeedbackCount: 56,
+      clientOpenJobsCount: 5,
+      clientActiveContractsCount: 33,
+      clientTotalHiresCount: 129,
+      paymentVerificationKnown: true,
+      proposalsCount: null,
+      postedAt: null,
+    },
+    activeProfile: {
+      coreRoles: ['AI UX Architect'],
+      hybridRoles: [],
+      tangentialRoles: [],
+      excludedRoles: [],
+      weightSkill: 0.4,
+      weightAi: 0.2,
+      weightClient: 0.2,
+      weightRecency: 0.2,
+      geoFilterMode: 'WEIGHTED_PREFERENCE',
+      searchKeywords: ['AI UX', 'Design Systems'],
+    },
+    scrapeConfig: {
+      searchKeywords: [],
+      targetCountries: ['United States'],
+      excludedCountries: ['India'],
+    },
+  });
+
+  assert.equal(input.geoFilterMode, 'WEIGHTED_PREFERENCE');
+  assert.deepEqual(input.activeQueries, ['AI UX', 'Design Systems']);
+  assert.equal(input.clientHireRate, 78);
+  assert.equal(input.clientFeedbackCount, 56);
+  assert.equal(input.clientOpenJobsCount, 5);
+  assert.equal(input.clientActiveContractsCount, 33);
+  assert.equal(input.clientTotalHiresCount, 129);
+  assert.equal(input.paymentVerificationKnown, true);
+  assert.equal(input.source, 'UPWORK');
+  assert.equal(input.totalHired, 12);
+  assert.equal(input.positionsToHire, 2);
+  assert.equal(input.totalInvitedToInterview, 5);
+  assert.equal(input.proposalsCount, 4);
+  assert.equal(input.postedDate, postedAt);
+});
+
+test('reprocessExistingJobs uses platform-specific adapter and produces identical FitScoreOutput to scraping', async () => {
+  const fitCalculator = new FitCalculatorService(new RoleClassifierService());
+  const postedAt = new Date('2026-12-08T10:00:00.000Z');
+  const activeProfile = {
+    id: 'prof-1',
+    coreRoles: ['AI UX Architect'],
+    hybridRoles: [],
+    tangentialRoles: [],
+    excludedRoles: [],
+    weightSkill: 0.4,
+    weightAi: 0.2,
+    weightClient: 0.2,
+    weightRecency: 0.2,
+    geoFilterMode: 'WEIGHTED_PREFERENCE',
+    searchKeywords: ['AI UX'],
+  };
+  const scrapeConfig = {
+    searchKeywords: [],
+    targetCountries: ['United States'],
+    excludedCountries: [],
+  };
+  const upworkNormalized = {
+    title: 'AI UX Architect',
+    description: 'Build AI UX workflows',
+    skills: ['AI UX'],
+    clientTotalSpend: 10000,
+    clientRating: 4.9,
+    clientCountry: 'Spain',
+    clientHireRate: 80,
+    proposalsCount: null,
+    isPaymentVerified: true,
+    postedAt: null,
+  };
+  const upworkJob = {
+    id: 'job-up',
+    externalUpworkId: '~01upwork',
+    title: 'AI UX Architect',
+    description: 'Build AI UX workflows',
+    clientTotalSpend: 10000,
+    clientRating: 4.9,
+    clientCountry: 'Spain',
+    proposalsCount: 3,
+    proposalsCountKnown: true,
+    isPaymentVerified: true,
+    postedAt,
+    postedAtKnown: true,
+    taxonomyClassificationState: 'CLASSIFIED',
+    rawApifyPayload: {
+      client_activity: { totalHired: 5, numberOfPositionsToHire: 1, totalInvitedToInterview: 2 },
+    },
+  };
+  const linkedinJob = {
+    id: 'job-li',
+    externalUpworkId: 'li:999',
+    title: 'AI UX Lead',
+    description: 'Lead AI UX',
+    clientTotalSpend: 0,
+    clientRating: 0,
+    clientCountry: null,
+    proposalsCount: 0,
+    proposalsCountKnown: false,
+    isPaymentVerified: true,
+    postedAt,
+    postedAtKnown: true,
+    taxonomyClassificationState: 'CLASSIFIED',
+    rawApifyPayload: { _platform: 'LINKEDIN' },
+  };
+
+  const expectedScrapingOutput = fitCalculator.calculate(
+    buildFitCalculationInput({ job: upworkJob, normalized: upworkNormalized, activeProfile, scrapeConfig }),
+  );
+
+  const upserts = new Map<string, any>();
+  let linkedinCalls = 0;
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    logger: { log: () => {}, warn: () => {} },
+    tenantContext: { getTenantId: () => 't-1' },
+    resolveActiveProfile: async () => activeProfile,
+    marketTaxonomyAssignments: { loadActiveRules: async () => [{ taxonomyVersion: 1 }] },
+    progressService: { emitProgress: () => {}, getLatestEvent: () => null },
+    taxonomyClassificationWork: { queueForJob: async () => {} },
+    taxonomyClassificationEvents: { enqueue: () => {}, drain: async () => {} },
+    marketRadarOperations: { rebuildAfterSuccessfulBatch: async () => ({ categories: 0 }) },
+    fitCalculator,
+    apifyAdapter: { normalizeRaw: () => upworkNormalized },
+    linkedInAdapter: {
+      normalizeRaw: () => {
+        linkedinCalls++;
+        return { ...upworkNormalized, title: 'AI UX Lead', description: 'Lead AI UX' };
+      },
+    },
+    prisma: {
+      jobPost: {
+        findMany: async (args: any) => (args?.where?.rawApifyPayload ? [upworkJob, linkedinJob] : []),
+      },
+      scrapeConfig: { findFirst: async () => scrapeConfig },
+      jobCategoryAssignment: { findMany: async () => [{ jobPostId: 'job-up', classifierVersion: 'taxonomy-rules-v1' }, { jobPostId: 'job-li', classifierVersion: 'taxonomy-rules-v1' }] },
+      fitEvaluation: {
+        upsert: async (args: any) => { upserts.set(args.where.uq_job_post_profile.jobPostId, args.update); },
+      },
+    },
+  }) as any;
+
+  await controller.reprocessExistingJobs();
+
+  const persisted = upserts.get('job-up');
+  assert.equal(linkedinCalls, 1);
+  assert.equal(persisted.overallScore, expectedScrapingOutput.overallScore);
+  assert.equal(persisted.fitTier, expectedScrapingOutput.fitTier);
+  assert.equal(persisted.capReason, expectedScrapingOutput.capReason);
 });

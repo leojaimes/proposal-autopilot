@@ -32,13 +32,31 @@ export class ApifyJobAdapter implements JobDataSourcePort {
     let hourlyMax: number | null = null;
 
     const bType = String(raw.budget_type || raw.budget?.type || raw.price_type || '').toUpperCase();
+    const parseBudgetNumbers = (val: unknown): number[] => {
+      if (typeof val === 'number' && Number.isFinite(val)) return [val];
+      if (typeof val !== 'string') return [];
+      return (val.match(/\d+(?:[.,]\d+)?/g) || [])
+        .map((n) => Number(n.replace(/,/g, '')))
+        .filter((n) => Number.isFinite(n));
+    };
+    const stringBudgetNums = typeof raw.budget === 'string' ? parseBudgetNumbers(raw.budget) : [];
+
     if (bType.includes('FIXED') || typeof raw.budget === 'number' || raw.budget?.amount) {
       budgetType = BudgetType.FIXED;
-      budgetFixed = typeof raw.budget === 'number' ? raw.budget : (raw.budget?.amount || raw.price || raw.price_max || null);
-    } else if (bType.includes('HOURLY') || raw.budget?.min || raw.budget?.max || raw.price_min != null || raw.price_max != null) {
+      budgetFixed = typeof raw.budget === 'number'
+        ? raw.budget
+        : (raw.budget?.amount ?? raw.price ?? raw.price_max ?? (stringBudgetNums[0] ?? null));
+    } else if (
+      bType.includes('HOURLY') ||
+      raw.budget?.min != null ||
+      raw.budget?.max != null ||
+      raw.price_min != null ||
+      raw.price_max != null ||
+      stringBudgetNums.length > 0
+    ) {
       budgetType = BudgetType.HOURLY;
-      hourlyMin = raw.budget?.min ?? raw.price_min ?? null;
-      hourlyMax = raw.budget?.max ?? raw.price_max ?? null;
+      hourlyMin = raw.budget?.min ?? raw.price_min ?? (stringBudgetNums[0] ?? null);
+      hourlyMax = raw.budget?.max ?? raw.price_max ?? (stringBudgetNums[1] ?? stringBudgetNums[0] ?? null);
     }
 
     // 3. Métricas del Comprador (Solvencia y Reputación)
@@ -92,7 +110,7 @@ export class ApifyJobAdapter implements JobDataSourcePort {
       proposalsCount = Number(raw.client_total_applicants);
     }
 
-    // 6. Hire Rate Histórico (% de contratación del cliente)
+    // 6. Hire Rate Histórico y Señales de Confianza del Cliente
     let clientHireRate: number | null = raw.hire_rate != null ? Number(raw.hire_rate) : null;
     if (buyerStats.totalAssignments && buyerStats.totalJobsWithHires) {
       const hires = Number(buyerStats.totalJobsWithHires);
@@ -101,6 +119,22 @@ export class ApifyJobAdapter implements JobDataSourcePort {
         clientHireRate = Math.min(100, Math.round((hires / total) * 100));
       }
     }
+
+    const clientFeedbackCount =
+      buyerStats.feedbackCount != null ? Number(buyerStats.feedbackCount)
+      : raw.clientReviewsAtPosting != null ? Number(raw.clientReviewsAtPosting)
+      : null;
+    const clientOpenJobsCount =
+      raw.buyer?.jobs?.openCount != null ? Number(raw.buyer.jobs.openCount)
+      : raw.open_jobs != null ? Number(raw.open_jobs)
+      : null;
+    const clientActiveContractsCount =
+      buyerStats.activeAssignmentsCount != null ? Number(buyerStats.activeAssignmentsCount)
+      : null;
+    const clientTotalHiresCount =
+      buyerStats.totalAssignments != null ? Number(buyerStats.totalAssignments)
+      : raw.clientHiresAtPosting != null ? Number(raw.clientHiresAtPosting)
+      : null;
 
     // 7. Habilidades Requeridas
     const skills: string[] = [];
@@ -133,6 +167,10 @@ export class ApifyJobAdapter implements JobDataSourcePort {
       clientRating,
       clientTotalSpend,
       clientHireRate,
+      clientFeedbackCount,
+      clientOpenJobsCount,
+      clientActiveContractsCount,
+      clientTotalHiresCount,
       proposalsCount,
       proposalsCountKnown: proposalsCount != null,
       isPaymentVerified,

@@ -601,11 +601,12 @@
                 </div>
                 <div>
                   <div class="flex items-baseline gap-1.5 font-mono mb-2">
-                    <span class="font-bold text-base sm:text-lg text-[#34d399]">{{ current.clientQualityScore ?? 0 }}%</span>
+                    <span class="font-bold text-base sm:text-lg" [ngClass]="client.scoreClass">{{ current.clientQualityScore ?? 0 }}%</span>
                     <span class="text-xs text-slate-400 font-mono">Solvencia</span>
                   </div>
                   <div class="w-full bg-[#141c2b] h-1.5 rounded-full overflow-hidden">
-                    <div class="h-full rounded-full bg-[#34d399] transition-all duration-300"
+                    <div class="h-full rounded-full transition-all duration-300"
+                         [ngClass]="client.barClass"
                          [style.width.%]="current.clientQualityScore || 0"></div>
                   </div>
                 </div>

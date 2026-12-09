@@ -10,7 +10,7 @@ import { ExternalJobExtractorService } from './services/external-job-extractor.s
 import { CompanyEnricherService } from './services/company-enricher.service';
 import { LambdaUpworkScraperService } from './services/lambda-upwork-scraper.service';
 import { LambdaLinkedInScraperService } from './services/lambda-linkedin-scraper.service';
-import { FitCalculatorService } from '../scoring/services/fit-calculator.service';
+import { FitCalculationInput, FitCalculatorService } from '../scoring/services/fit-calculator.service';
 import { ClaudeProposalService } from '../proposals/claude-proposal.service';
 import { TechnicalProposalPdfService } from '../proposals/technical-proposal-pdf.service';
 import { CvTailorService, BaseCvData, CoverLetterData } from '../proposals/cv-tailor.service';
@@ -77,6 +77,77 @@ export function resolveJobPlatform(job: { externalUpworkId: string; rawApifyPayl
   if (job?.externalUpworkId?.startsWith('li:')) return 'LINKEDIN';
   if (job?.externalUpworkId?.startsWith('ext:')) return 'LINKEDIN';
   return 'UPWORK';
+}
+
+export function buildFitCalculationInput(params: {
+  job: any;
+  normalized?: any;
+  activeProfile?: any;
+  scrapeConfig?: any;
+  keywords?: string[];
+  isUnavailableListing?: boolean;
+}): FitCalculationInput {
+  const { job, normalized, activeProfile, scrapeConfig, keywords } = params;
+  const raw = (job?.rawApifyPayload as any) || {};
+  const activeQueries =
+    keywords && keywords.length > 0
+      ? keywords
+      : (scrapeConfig?.searchKeywords?.length ? scrapeConfig.searchKeywords : undefined)
+        ?? activeProfile?.searchKeywords
+        ?? [];
+
+  const totalHiredRaw = raw.client_activity?.totalHired ?? raw.hires;
+  const positionsRaw = raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire;
+  const invitedRaw = raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited;
+
+  return {
+    title: job.title,
+    description: job.description || '',
+    skills: normalized?.skills || [],
+    activeQueries,
+    taxonomy: activeProfile ? {
+      coreRoles: activeProfile.coreRoles,
+      hybridRoles: activeProfile.hybridRoles,
+      tangentialRoles: activeProfile.tangentialRoles,
+      excludedRoles: activeProfile.excludedRoles,
+    } : undefined,
+    weights: activeProfile?.weightSkill != null ? {
+      skill: activeProfile.weightSkill,
+      ai: activeProfile.weightAi,
+      client: activeProfile.weightClient,
+      recency: activeProfile.weightRecency,
+    } : undefined,
+    clientTotalSpend: Number(job.clientTotalSpend || 0),
+    clientRating: Number(job.clientRating || 0),
+    clientCountry: job.clientCountry || undefined,
+    clientHireRate: normalized?.clientHireRate,
+    clientFeedbackCount: normalized?.clientFeedbackCount,
+    clientOpenJobsCount: normalized?.clientOpenJobsCount,
+    clientActiveContractsCount: normalized?.clientActiveContractsCount,
+    clientTotalHiresCount: normalized?.clientTotalHiresCount,
+    proposalsCount: job.proposalsCountKnown ? job.proposalsCount : undefined,
+    totalHired: totalHiredRaw != null ? Number(totalHiredRaw) : undefined,
+    positionsToHire: positionsRaw != null ? Number(positionsRaw) : undefined,
+    totalInvitedToInterview: invitedRaw != null ? Number(invitedRaw) : undefined,
+    isPaymentVerified: job.isPaymentVerified,
+    paymentVerificationKnown: job.paymentVerificationKnown ?? normalized?.paymentVerificationKnown,
+    source: resolveJobPlatform(job),
+    isUnavailableListing: params.isUnavailableListing ?? Boolean(raw._listingUnavailable),
+    budgetType: job.budgetType || normalized?.budgetType,
+    hourlyMin: job.hourlyMin != null ? Number(job.hourlyMin) : (normalized?.hourlyMin ?? null),
+    hourlyMax: job.hourlyMax != null ? Number(job.hourlyMax) : (normalized?.hourlyMax ?? null),
+    budgetFixed: job.budgetFixed != null ? Number(job.budgetFixed) : (normalized?.budgetFixed ?? null),
+    minHourlyRate: activeProfile?.minHourlyRate != null
+      ? Number(activeProfile.minHourlyRate)
+      : (scrapeConfig?.minHourlyRate != null ? Number(scrapeConfig.minHourlyRate) : null),
+    minBudgetFixed: activeProfile?.minBudgetFixed != null
+      ? Number(activeProfile.minBudgetFixed)
+      : (scrapeConfig?.minBudgetFixed != null ? Number(scrapeConfig.minBudgetFixed) : null),
+    postedDate: job.postedAtKnown ? job.postedAt : undefined,
+    targetCountries: scrapeConfig?.targetCountries || [],
+    excludedCountries: scrapeConfig?.excludedCountries || [],
+    geoFilterMode: (activeProfile?.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
+  };
 }
 
 export function buildMonotonicJobUpdateData(
@@ -338,7 +409,6 @@ isActive: true,
           id: tenantId,
           name: 'Default Workspace',
           slug: 'default-workspace',
-          baseHourlyRate: 65.00,
         },
       });
     }
@@ -663,37 +733,15 @@ isActive: true,
       });
 
       // Cálculo Matemático del FitScore Deductivo
-      const evaluation = this.fitCalculator.calculate({
-        title: jobPost.title,
-        description: jobPost.description,
-        skills: normalized.skills,
-        activeQueries: (keywords && keywords.length > 0) ? keywords : (scrapeConfig?.searchKeywords || []),
-        taxonomy: activeProfile ? {
-          coreRoles: activeProfile.coreRoles,
-          hybridRoles: activeProfile.hybridRoles,
-          tangentialRoles: activeProfile.tangentialRoles,
-          excludedRoles: activeProfile.excludedRoles,
-        } : undefined,
-        weights: activeProfile ? {
-          skill: activeProfile.weightSkill,
-          ai: activeProfile.weightAi,
-          client: activeProfile.weightClient,
-          recency: activeProfile.weightRecency,
-        } : undefined,
-        clientTotalSpend: Number(jobPost.clientTotalSpend),
-        clientRating: Number(jobPost.clientRating),
-        clientCountry: jobPost.clientCountry || undefined,
-        clientHireRate: normalized.clientHireRate,
-        proposalsCount: jobPost.proposalsCountKnown ? jobPost.proposalsCount : undefined,
-        totalHired: (raw.client_activity?.totalHired ?? raw.hires) != null ? Number(raw.client_activity?.totalHired ?? raw.hires) : undefined,
-        positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
-        totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
-        isPaymentVerified: jobPost.isPaymentVerified,
-        postedDate: jobPost.postedAtKnown ? jobPost.postedAt : undefined,
-        targetCountries: scrapeConfig?.targetCountries || [],
-        excludedCountries: scrapeConfig?.excludedCountries || [],
-        geoFilterMode: (activeProfile?.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
-      });
+      const evaluation = this.fitCalculator.calculate(
+        buildFitCalculationInput({
+          job: jobPost,
+          normalized,
+          activeProfile,
+          scrapeConfig,
+          keywords,
+        }),
+      );
 
       if (evaluation.fitTier === 'HIGH') highFitCount++;
       if (evaluation.fitTier === 'MEDIUM') mediumFitCount++;
@@ -865,39 +913,19 @@ isActive: true,
 
       for (const stale of staleCandidates) {
         const raw = (stale.rawApifyPayload as any) || {};
-        const normalized = stale.rawApifyPayload ? this.apifyAdapter.normalizeRaw(raw) : null;
-        const decayed = this.fitCalculator.calculate({
-          title: stale.title,
-          description: stale.description || '',
-          skills: normalized?.skills || [],
-          activeQueries: scrapeConfig?.searchKeywords || activeProfile.searchKeywords || [],
-          taxonomy: {
-            coreRoles: activeProfile.coreRoles,
-            hybridRoles: activeProfile.hybridRoles,
-            tangentialRoles: activeProfile.tangentialRoles,
-            excludedRoles: activeProfile.excludedRoles,
-          },
-          weights: {
-            skill: activeProfile.weightSkill,
-            ai: activeProfile.weightAi,
-            client: activeProfile.weightClient,
-            recency: activeProfile.weightRecency,
-          },
-          clientTotalSpend: Number(stale.clientTotalSpend || 0),
-          clientRating: Number(stale.clientRating || 0),
-          clientCountry: stale.clientCountry || undefined,
-          clientHireRate: normalized?.clientHireRate,
-          proposalsCount: stale.proposalsCountKnown ? stale.proposalsCount : undefined,
-          totalHired: (raw.client_activity?.totalHired ?? raw.hires) != null ? Number(raw.client_activity?.totalHired ?? raw.hires) : undefined,
-          positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
-          totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
-          isPaymentVerified: stale.isPaymentVerified,
-          isUnavailableListing: Boolean(raw._listingUnavailable),
-          postedDate: stale.postedAtKnown ? stale.postedAt : undefined,
-          targetCountries: scrapeConfig?.targetCountries || [],
-          excludedCountries: scrapeConfig?.excludedCountries || [],
-          geoFilterMode: (activeProfile.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
-        });
+        const normalized = stale.rawApifyPayload
+          ? (resolveJobPlatform(stale) === 'LINKEDIN'
+            ? this.linkedInAdapter.normalizeRaw(raw)
+            : this.apifyAdapter.normalizeRaw(raw))
+          : null;
+        const decayed = this.fitCalculator.calculate(
+          buildFitCalculationInput({
+            job: stale,
+            normalized,
+            activeProfile,
+            scrapeConfig,
+          }),
+        );
 
         await this.prisma.fitEvaluation.updateMany({
           where: { jobPostId: stale.id, positioningProfileId: activeProfile.id },
@@ -986,29 +1014,15 @@ isActive: true,
         const normalized = typeLower !== 'not found' && hasBody ? this.apifyAdapter.normalizeRaw(rawItem) : undefined;
         const outcome = buildRefreshMergeOutcome(candidate, rawItem, { normalized });
         const updated = await this.prisma.jobPost.update({ where: { id: candidate.id }, data: outcome.jobUpdateData });
-        const raw = (updated.rawApifyPayload as any) || {};
-        const evaluation = this.fitCalculator.calculate({
-          title: updated.title,
-          description: updated.description || '',
-          skills: normalized?.skills || [],
-          activeQueries: params.scrapeConfig?.searchKeywords || params.activeProfile.searchKeywords || [],
-          taxonomy: { coreRoles: params.activeProfile.coreRoles, hybridRoles: params.activeProfile.hybridRoles, tangentialRoles: params.activeProfile.tangentialRoles, excludedRoles: params.activeProfile.excludedRoles },
-          weights: params.activeProfile.weightSkill != null ? { skill: params.activeProfile.weightSkill, ai: params.activeProfile.weightAi, client: params.activeProfile.weightClient, recency: params.activeProfile.weightRecency } : undefined,
-          clientTotalSpend: Number(updated.clientTotalSpend || 0),
-          clientRating: Number(updated.clientRating || 0),
-          clientCountry: updated.clientCountry || undefined,
-          clientHireRate: normalized?.clientHireRate,
-          proposalsCount: updated.proposalsCountKnown ? updated.proposalsCount : undefined,
-          totalHired: (raw.client_activity?.totalHired ?? raw.hires) != null ? Number(raw.client_activity?.totalHired ?? raw.hires) : undefined,
-          positionsToHire: (raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) != null ? Number(raw.client_activity?.numberOfPositionsToHire ?? raw.client_positions_to_hire) : undefined,
-          totalInvitedToInterview: (raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) != null ? Number(raw.client_activity?.totalInvitedToInterview ?? raw.client_total_invited) : undefined,
-          isPaymentVerified: updated.isPaymentVerified,
-          isUnavailableListing: outcome.isUnavailableListing,
-          postedDate: updated.postedAtKnown ? updated.postedAt : undefined,
-          targetCountries: params.scrapeConfig?.targetCountries || [],
-          excludedCountries: params.scrapeConfig?.excludedCountries || [],
-          geoFilterMode: (params.activeProfile.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
-        });
+        const evaluation = this.fitCalculator.calculate(
+          buildFitCalculationInput({
+            job: updated,
+            normalized,
+            activeProfile: params.activeProfile,
+            scrapeConfig: params.scrapeConfig,
+            isUnavailableListing: outcome.isUnavailableListing,
+          }),
+        );
         await this.prisma.fitEvaluation.updateMany({
           where: { jobPostId: candidate.id, positioningProfileId: params.activeProfile.id },
           data: { overallScore: evaluation.overallScore, fitTier: evaluation.fitTier as FitTier, recencyScore: evaluation.recencyScore, isCapped: evaluation.isCapped, capReason: evaluation.capReason, summaryRationale: evaluation.summaryRationale },
@@ -1372,68 +1386,20 @@ isActive: true,
     let updated = 0;
     for (const job of jobs) {
       const raw = (job.rawApifyPayload as any) || {};
+      const normalized = job.rawApifyPayload
+        ? (resolveJobPlatform(job) === 'LINKEDIN'
+          ? this.linkedInAdapter.normalizeRaw(raw)
+          : this.apifyAdapter.normalizeRaw(raw))
+        : null;
 
-      let proposalsCount: number | null = null;
-      if (raw.client_activity?.totalApplicants != null) {
-        proposalsCount = Number(raw.client_activity.totalApplicants);
-      } else if (raw.proposals?.count != null) {
-        proposalsCount = Number(raw.proposals.count);
-      }
-
-      let postedAt: Date | null = null;
-      if (raw.publish_time) {
-        postedAt = new Date(raw.publish_time);
-      } else if (raw.postedDate) {
-        postedAt = new Date(raw.postedDate);
-      } else if (job.postedAt) {
-        postedAt = new Date(job.postedAt);
-      }
-
-      let clientCountry: string | null = job.clientCountry || raw.buyer?.location?.country || raw.client?.country || null;
-      if (!clientCountry && raw.nation) {
-        clientCountry = String(raw.nation).split('/')[0].trim();
-      }
-      if (clientCountry) {
-        const lower = clientCountry.toLowerCase().trim();
-        if (lower === 'us' || lower === 'usa' || lower.includes('united states')) {
-          clientCountry = 'United States';
-        }
-      }
-
-      const skills: string[] = [];
-      if (Array.isArray(raw.ontologySkills)) {
-        skills.push(...raw.ontologySkills.map((s: any) => s.prefLabel || s.name || String(s)));
-      } else if (Array.isArray(raw.skills)) {
-        skills.push(...raw.skills.map((s: any) => String(s)));
-      }
-
-      const evaluation = this.fitCalculator.calculate({
-        title: job.title,
-        description: job.description || '',
-        skills,
-        activeQueries: scrapeConfig?.searchKeywords || [],
-        taxonomy: activeProfile ? {
-          coreRoles: activeProfile.coreRoles,
-          hybridRoles: activeProfile.hybridRoles,
-          tangentialRoles: activeProfile.tangentialRoles,
-          excludedRoles: activeProfile.excludedRoles,
-        } : undefined,
-        weights: activeProfile ? {
-          skill: activeProfile.weightSkill,
-          ai: activeProfile.weightAi,
-          client: activeProfile.weightClient,
-          recency: activeProfile.weightRecency,
-        } : undefined,
-        clientTotalSpend: Number(job.clientTotalSpend || 0),
-        clientRating: Number(job.clientRating || 0),
-        clientCountry: clientCountry || undefined,
-        proposalsCount: proposalsCount != null ? proposalsCount : undefined,
-        isPaymentVerified: job.isPaymentVerified,
-        postedDate: postedAt || undefined,
-        targetCountries: scrapeConfig?.targetCountries || ['United States', 'United Kingdom', 'Canada', 'Australia', 'Germany', 'Ireland'],
-        excludedCountries: scrapeConfig?.excludedCountries || [],
-        geoFilterMode: (activeProfile?.geoFilterMode as any) || 'WEIGHTED_PREFERENCE',
-      });
+      const evaluation = this.fitCalculator.calculate(
+        buildFitCalculationInput({
+          job,
+          normalized,
+          activeProfile,
+          scrapeConfig,
+        }),
+      );
 
       if (activeProfile) {
         await this.prisma.fitEvaluation.upsert({
@@ -2276,9 +2242,13 @@ isActive: true,
       // 1. Formateo de Presupuesto
       let budgetStr = 'NOT_SHOWN';
       if (job.budgetType === BudgetType.HOURLY) {
-        budgetStr = `HOURLY ${job.hourlyMin || 0}-${job.hourlyMax || 0}`;
+        budgetStr = (job.hourlyMin || job.hourlyMax)
+          ? `HOURLY ${job.hourlyMin || 0}-${job.hourlyMax || 0}`
+          : 'HOURLY (No especificado)';
       } else if (job.budgetType === BudgetType.FIXED) {
-        budgetStr = `FIXED ${job.budgetFixed || 0}`;
+        budgetStr = job.budgetFixed
+          ? `FIXED ${job.budgetFixed}`
+          : 'FIXED (No especificado)';
       }
 
       // 2. Formateo de Fit Label
@@ -2306,6 +2276,9 @@ isActive: true,
       }
 
       // 5. Drivers & Drags Decisionales Estructurados (Stitch Cockpit Specification)
+      const clientTrust = job.rawApifyPayload && resolveJobPlatform(job) === 'UPWORK'
+        ? this.apifyAdapter?.normalizeRaw?.(job.rawApifyPayload as Record<string, any>) ?? null
+        : null;
       const drivers: DecisionFactor[] = [];
       const drags: DecisionFactor[] = [];
       const cCountry = (job.clientCountry || '').trim().toLowerCase();
@@ -2362,21 +2335,28 @@ isActive: true,
           });
         }
 
-        // Tarifa / Presupuesto
-        if (job.budgetType === BudgetType.HOURLY && hourlyMaxNum >= 40) {
+        // Tarifa / Presupuesto (usando tarifa calibrada del perfil activo)
+        const minHourlyCalibrated = Number(activeProfile?.minHourlyRate ?? scrapeConfig?.minHourlyRate ?? 40);
+        const minFixedCalibrated = Number(activeProfile?.minBudgetFixed ?? scrapeConfig?.minBudgetFixed ?? 1000);
+        if (job.budgetType === BudgetType.HOURLY && hourlyMaxNum >= minHourlyCalibrated && hourlyMaxNum > 0) {
           drivers.push({
             title: 'Tarifa alineada a tu valor',
-            description: `Rango $${hourlyMinNum}-$${hourlyMaxNum}/h cumple o supera holgadamente tu tarifa base ($40/h), ofreciendo alto margen.`,
+            description: `Rango $${hourlyMinNum}-$${hourlyMaxNum}/h cumple o supera tu tarifa mínima calibrada ($${minHourlyCalibrated}/h), ofreciendo alto margen.`,
           });
-        } else if (job.budgetType === BudgetType.FIXED && budgetFixedNum >= 1000) {
+        } else if (job.budgetType === BudgetType.FIXED && budgetFixedNum >= minFixedCalibrated && budgetFixedNum > 0) {
           drivers.push({
             title: 'Presupuesto Fixed-Price saludable',
-            description: `Presupuesto asignado de $${budgetFixedNum.toLocaleString()} USD con margen viable para entregables de calidad.`,
+            description: `Presupuesto asignado de $${budgetFixedNum.toLocaleString()} USD cumple tu mínimo calibrado ($${minFixedCalibrated.toLocaleString()}).`,
           });
-        } else if (job.budgetType === BudgetType.HOURLY && hourlyMaxNum < 30 && hourlyMaxNum > 0) {
+        } else if (job.budgetType === BudgetType.HOURLY && hourlyMaxNum < minHourlyCalibrated && hourlyMaxNum > 0) {
           drags.push({
             title: 'Tarifa por debajo de umbral',
-            description: `Tarifa máxima declarada de $${hourlyMaxNum}/h inferior a tu tarifa base ($40/h).`,
+            description: `Tarifa máxima declarada de $${hourlyMaxNum}/h inferior a tu tarifa calibrada ($${minHourlyCalibrated}/h).`,
+          });
+        } else if (job.budgetType === BudgetType.FIXED && budgetFixedNum < minFixedCalibrated && budgetFixedNum > 0) {
+          drags.push({
+            title: 'Presupuesto por debajo de umbral',
+            description: `Presupuesto fijo de $${budgetFixedNum.toLocaleString()} USD inferior a tu mínimo calibrado ($${minFixedCalibrated.toLocaleString()}).`,
           });
         }
 
@@ -2474,6 +2454,12 @@ isActive: true,
         skillScore: ev?.skillScore ?? 0,
         aiFeasibilityScore: ev?.aiFeasibilityScore ?? 0,
         clientQualityScore: ev?.clientQualityScore ?? 0,
+        clientHireRate: clientTrust?.clientHireRate ?? null,
+        clientFeedbackCount: clientTrust?.clientFeedbackCount ?? null,
+        clientOpenJobsCount: clientTrust?.clientOpenJobsCount ?? null,
+        clientActiveContractsCount: clientTrust?.clientActiveContractsCount ?? null,
+        clientTotalHiresCount: clientTrust?.clientTotalHiresCount ?? null,
+        paymentVerificationKnown: job.paymentVerificationKnown ?? clientTrust?.paymentVerificationKnown ?? false,
         recencyScore: ev?.recencyScore ?? 0,
         isCapped: ev?.isCapped ?? false,
         capReason: ev?.capReason ?? null,
@@ -2643,7 +2629,10 @@ isActive: true,
       await Promise.all(chunk.map(async (job) => {
         if (!job.rawApifyPayload) return;
 
-        const normalized = this.apifyAdapter.normalizeRaw(job.rawApifyPayload as Record<string, any>);
+        const rawPayload = job.rawApifyPayload as Record<string, any>;
+        const normalized = resolveJobPlatform(job) === 'LINKEDIN'
+          ? this.linkedInAdapter.normalizeRaw(rawPayload)
+          : this.apifyAdapter.normalizeRaw(rawPayload);
 
         if (
           needsTaxonomyReprocessing(primaryAssignmentByJobId.get(job.id))
@@ -2671,34 +2660,43 @@ isActive: true,
           classificationQueued++;
         }
 
+        const hasParsedBudget = normalized.hourlyMin != null || normalized.hourlyMax != null || normalized.budgetFixed != null;
+        if (hasParsedBudget && typeof (this.prisma.jobPost as any)?.update === 'function') {
+          const budgetChanged =
+            job.budgetType !== normalized.budgetType ||
+            Number(job.hourlyMin ?? -1) !== Number(normalized.hourlyMin ?? -1) ||
+            Number(job.hourlyMax ?? -1) !== Number(normalized.hourlyMax ?? -1) ||
+            Number(job.budgetFixed ?? -1) !== Number(normalized.budgetFixed ?? -1);
+          if (budgetChanged) {
+            await this.prisma.jobPost.update({
+              where: { id: job.id },
+              data: {
+                budgetType: normalized.budgetType,
+                budgetFixed: normalized.budgetFixed,
+                hourlyMin: normalized.hourlyMin,
+                hourlyMax: normalized.hourlyMax,
+              },
+            });
+          }
+        }
+
         // Re-calcular Fit con datos reales y preferencias geográficas
-        const evaluation = this.fitCalculator.calculate({
-          title: normalized.title,
-          description: normalized.description,
-          skills: normalized.skills,
-          activeQueries: scrapeConfig?.searchKeywords || [],
-          taxonomy: activeProfile ? {
-            coreRoles: activeProfile.coreRoles,
-            hybridRoles: activeProfile.hybridRoles,
-            tangentialRoles: activeProfile.tangentialRoles,
-            excludedRoles: activeProfile.excludedRoles,
-          } : undefined,
-        weights: activeProfile ? {
-          skill: activeProfile.weightSkill,
-          ai: activeProfile.weightAi,
-          client: activeProfile.weightClient,
-          recency: activeProfile.weightRecency,
-        } : undefined,
-          clientTotalSpend: Number(normalized.clientTotalSpend),
-          clientRating: Number(normalized.clientRating),
-          clientCountry: normalized.clientCountry || undefined,
-          proposalsCount: normalized.proposalsCount,
-          isPaymentVerified: normalized.isPaymentVerified,
-          isUnavailableListing: Boolean((job.rawApifyPayload as any)?._listingUnavailable),
-          postedDate: normalized.postedAt,
-          targetCountries: scrapeConfig?.targetCountries || [],
-          excludedCountries: scrapeConfig?.excludedCountries || [],
-        });
+        const evaluation = this.fitCalculator.calculate(
+          buildFitCalculationInput({
+            job: hasParsedBudget
+              ? {
+                  ...job,
+                  budgetType: normalized.budgetType,
+                  budgetFixed: normalized.budgetFixed,
+                  hourlyMin: normalized.hourlyMin,
+                  hourlyMax: normalized.hourlyMax,
+                }
+              : job,
+            normalized,
+            activeProfile,
+            scrapeConfig,
+          }),
+        );
 
         if (activeProfile) {
           await this.prisma.fitEvaluation.upsert({

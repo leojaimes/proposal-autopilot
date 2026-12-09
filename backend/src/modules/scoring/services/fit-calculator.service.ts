@@ -13,12 +13,24 @@ export interface FitCalculationInput {
   clientTotalSpend?: number;
   clientRating?: number;
   clientHireRate?: number | null;
+  clientFeedbackCount?: number | null;
+  clientOpenJobsCount?: number | null;
+  clientActiveContractsCount?: number | null;
+  clientTotalHiresCount?: number | null;
   proposalsCount?: number | null;
   totalHired?: number | null;
   positionsToHire?: number | null;
   totalInvitedToInterview?: number | null;
   isPaymentVerified?: boolean;
+  paymentVerificationKnown?: boolean;
+  source?: 'UPWORK' | 'LINKEDIN';
   isUnavailableListing?: boolean;
+  budgetType?: 'FIXED' | 'HOURLY' | 'NOT_SHOWN';
+  hourlyMin?: number | null;
+  hourlyMax?: number | null;
+  budgetFixed?: number | null;
+  minHourlyRate?: number | null;
+  minBudgetFixed?: number | null;
   postedDate?: Date | string | null;
   excludedCountries?: string[];
   targetCountries?: string[];
@@ -110,50 +122,12 @@ export class FitCalculatorService {
       }
     }
 
-    // 3. Fricción por Solvencia y Reputación del Cliente
-    let clientQualityScore = 70;
-    if (input.isPaymentVerified === false) {
-      deductions += 20;
-      drags.push('Método de pago no verificado (-20 pts)');
-      clientQualityScore = 30;
-    } else {
-      drivers.push('Método de pago verificado');
-      clientQualityScore = 85;
-    }
-
-    const spend = input.clientTotalSpend ?? 0;
-    const rating = input.clientRating ?? 0;
-
-    if (spend >= 10000) {
-      drivers.push(`Cliente solvente ($${Math.round(spend).toLocaleString()} gastados)`);
-      clientQualityScore = Math.min(100, clientQualityScore + 15);
-    } else if (spend === 0) {
-      if (input.isPaymentVerified && rating >= 4.5) {
-        deductions += 5;
-        drags.push('Cliente nuevo con pago verificado (-5 pts)');
-      } else {
-        deductions += 15;
-        drags.push('Cliente sin historial previo de contratación (-15 pts)');
-      }
-    } else if (spend < 1000) {
-      deductions += 5;
-      drags.push('Gasto histórico bajo (< $1,000, -5 pts)');
-    }
-
-    if (rating > 0 && rating < 4.5) {
-      deductions += 10;
-      drags.push(`Rating del cliente bajo (${rating.toFixed(1)} estrellas, -10 pts)`);
-    }
-
-    if (input.clientHireRate != null) {
-      if (input.clientHireRate >= 60) {
-        drivers.push(`Tasa de contratación alta (${input.clientHireRate}%)`);
-        clientQualityScore = Math.min(100, clientQualityScore + 5);
-      } else if (input.clientHireRate < 20 && spend < 1000) {
-        deductions += 5;
-        drags.push(`Tasa de contratación baja (${input.clientHireRate}%, -5 pts)`);
-      }
-    }
+    // 3. Fricción por Solvencia y Reputación del Cliente (0-100)
+    const clientEval = this.evaluateClientQuality(input);
+    const clientQualityScore = clientEval.score;
+    deductions += clientEval.deductions;
+    drivers.push(...clientEval.drivers);
+    drags.push(...clientEval.drags);
 
     if (input.totalInvitedToInterview != null && input.totalInvitedToInterview >= 5) {
       deductions += 10;
@@ -194,6 +168,12 @@ export class FitCalculatorService {
       }
     }
     deductions += recencyDeduction;
+
+    // 4.1 Tarifa / Presupuesto declarado frente al mínimo calibrado del perfil
+    const budgetEval = this.evaluateBudgetFit(input);
+    deductions += budgetEval.deductions;
+    drivers.push(...budgetEval.drivers);
+    drags.push(...budgetEval.drags);
 
     // 5. Cálculo nominal deductivo con ajuste de pesos de perfil. Los pesos por
     // defecto no alteran el comportamiento histórico; los personalizados cambian
@@ -344,6 +324,12 @@ export class FitCalculatorService {
       }
     }
 
+    if (budgetEval.capReason) {
+      overallScore = Math.min(35, overallScore);
+      isCapped = true;
+      capReason = capReason || budgetEval.capReason;
+    }
+
     const fitTier: 'HIGH' | 'MEDIUM' | 'LOW' =
       overallScore >= 75 ? 'HIGH' : overallScore >= 45 ? 'MEDIUM' : 'LOW';
 
@@ -366,5 +352,169 @@ export class FitCalculatorService {
       drivers,
       drags,
     };
+  }
+
+  private evaluateClientQuality(input: FitCalculationInput): {
+    score: number;
+    deductions: number;
+    drivers: string[];
+    drags: string[];
+  } {
+    const drivers: string[] = [];
+    const drags: string[] = [];
+    let deductions = 0;
+
+    if (input.source === 'LINKEDIN') {
+      return { score: 70, deductions: 0, drivers, drags };
+    }
+
+    if (input.paymentVerificationKnown === false) {
+      drags.push('Datos del cliente ocultos en Upwork (Login required)');
+      return { score: 50, deductions: 0, drivers, drags };
+    }
+
+    if (input.isPaymentVerified === false) {
+      drags.push('Método de pago no verificado (-20 pts)');
+      return { score: 10, deductions: 20, drivers, drags };
+    }
+
+    const spend = input.clientTotalSpend ?? 0;
+    const rating = input.clientRating ?? 0;
+    const hires = input.clientTotalHiresCount ?? input.totalHired ?? null;
+
+    // Cliente nuevo ($0 gastados y sin contrataciones previas): cautela (40%), nunca 85%
+    if (spend === 0 && (hires == null || hires === 0)) {
+      if (rating >= 4.5) {
+        deductions += 5;
+        drags.push('Pago verificado sin historial previo de contratación (cautela 40%, -5 pts)');
+      } else {
+        deductions += 15;
+        drags.push('Cliente nuevo sin contrataciones previas (cautela 40%, -15 pts)');
+      }
+      return { score: 40, deductions, drivers, drags };
+    }
+
+    // Bloque 1: Prueba de pago + historial de gasto (máx. 50 pts)
+    drivers.push('Método de pago verificado');
+    let score = 25;
+    if (spend >= 100000) {
+      score = 50;
+      drivers.push(`Cliente solvente ($${Math.round(spend).toLocaleString()} gastados)`);
+    } else if (spend >= 10000) {
+      score = 45;
+      drivers.push(`Cliente solvente ($${Math.round(spend).toLocaleString()} gastados)`);
+    } else if (spend >= 1000) {
+      score = 35;
+    } else {
+      deductions += 5;
+      drags.push('Gasto histórico bajo (< $1,000, -5 pts)');
+    }
+
+    // Bloque 2: Reputación respaldada por volumen (máx. 20 pts)
+    const reviews = input.clientFeedbackCount;
+    if (rating >= 4.8) {
+      const pts = reviews != null && reviews === 0 ? 0 : reviews != null && reviews >= 5 ? 20 : 12;
+      score += pts;
+      if (pts > 0) {
+        drivers.push(
+          reviews != null
+            ? `Reputación ${rating.toFixed(2)}★ (${reviews} reseñas)`
+            : `Reputación ${rating.toFixed(1)}★`,
+        );
+      }
+    } else if (rating >= 4.5) {
+      score += 12;
+      drivers.push(
+        reviews != null
+          ? `Reputación ${rating.toFixed(2)}★ (${reviews} reseñas)`
+          : `Reputación ${rating.toFixed(1)}★`,
+      );
+    } else if (rating > 0) {
+      const penalty = rating < 4.0 ? 20 : 10;
+      deductions += penalty;
+      drags.push(`Rating del cliente bajo (${rating.toFixed(1)} estrellas, -${penalty} pts)`);
+    }
+
+    // Bloque 3a: Tasa de contratación (máx. 20 pts)
+    if (input.clientHireRate != null) {
+      if (input.clientHireRate >= 60) {
+        score += 20;
+        drivers.push(`Tasa de contratación alta (${input.clientHireRate}%)`);
+      } else if (input.clientHireRate >= 40) {
+        score += 12;
+        drivers.push(`Tasa de contratación moderada (${input.clientHireRate}%)`);
+      } else if (input.clientHireRate >= 25) {
+        score += 5;
+      } else {
+        score -= 15;
+        deductions += 10;
+        drags.push(`Tasa de contratación baja (${input.clientHireRate}%, -10 pts)`);
+      }
+    }
+
+    // Bloque 3b: Vacantes abiertas vs contrataciones / contratos activos (máx. 10 pts)
+    const openJobs = input.clientOpenJobsCount;
+    const activeContracts = input.clientActiveContractsCount ?? 0;
+    const totalHires = hires ?? 0;
+    if (openJobs != null) {
+      if (openJobs >= 5 && totalHires <= 1 && activeContracts === 0) {
+        score -= 15;
+        deductions += 10;
+        drags.push(`${openJobs} vacantes abiertas con ${totalHires} contrataciones (-10 pts)`);
+      } else if ((totalHires >= 3 || activeContracts > 0) && (openJobs <= 3 || openJobs / Math.max(1, totalHires) <= 0.25)) {
+        score += 10;
+        drivers.push(`${totalHires} contrataciones · ${activeContracts} activos · ${openJobs} abiertas`);
+      }
+    }
+
+    return {
+      score: Math.max(0, Math.min(100, score)),
+      deductions,
+      drivers,
+      drags,
+    };
+  }
+
+  private evaluateBudgetFit(input: FitCalculationInput): {
+    deductions: number;
+    capReason: string | null;
+    drivers: string[];
+    drags: string[];
+  } {
+    const drivers: string[] = [];
+    const drags: string[] = [];
+    const minHourly = input.minHourlyRate != null ? Number(input.minHourlyRate) : 0;
+    const minFixed = input.minBudgetFixed != null ? Number(input.minBudgetFixed) : 0;
+
+    if (input.budgetType === 'HOURLY' && input.hourlyMax != null && input.hourlyMax > 0 && minHourly > 0) {
+      const maxRate = Number(input.hourlyMax);
+      if (maxRate < minHourly * 0.5) {
+        const reason = `RATE_BELOW_MIN: Tarifa máxima ($${maxRate}/h) muy por debajo de tu mínimo calibrado ($${minHourly}/h)`;
+        drags.push(reason);
+        return { deductions: 25, capReason: reason, drivers, drags };
+      }
+      if (maxRate < minHourly) {
+        drags.push(`Tarifa máxima ($${maxRate}/h) por debajo de tu mínimo calibrado ($${minHourly}/h, -15 pts)`);
+        return { deductions: 15, capReason: null, drivers, drags };
+      }
+      drivers.push(`Tarifa horaria ($${maxRate}/h) alineada con tu mínimo ($${minHourly}/h)`);
+      return { deductions: 0, capReason: null, drivers, drags };
+    }
+
+    if (input.budgetType === 'FIXED' && input.budgetFixed != null && input.budgetFixed > 0 && minFixed > 0) {
+      const fixed = Number(input.budgetFixed);
+      if (fixed < minFixed * 0.5) {
+        const reason = `RATE_BELOW_MIN: Presupuesto fijo ($${Math.round(fixed).toLocaleString()}) muy por debajo de tu mínimo calibrado ($${Math.round(minFixed).toLocaleString()})`;
+        drags.push(reason);
+        return { deductions: 25, capReason: reason, drivers, drags };
+      }
+      if (fixed < minFixed) {
+        drags.push(`Presupuesto fijo ($${Math.round(fixed).toLocaleString()}) inferior a tu mínimo ($${Math.round(minFixed).toLocaleString()}, -15 pts)`);
+        return { deductions: 15, capReason: null, drivers, drags };
+      }
+      drivers.push(`Presupuesto fijo ($${Math.round(fixed).toLocaleString()}) alineado con tu mínimo`);
+    }
+
+    return { deductions: 0, capReason: null, drivers, drags };
   }
 }

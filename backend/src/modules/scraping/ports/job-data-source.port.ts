@@ -17,6 +17,10 @@ export interface NormalizedJob {
   clientRating: number;
   clientTotalSpend: number;
   clientHireRate: number | null;
+  clientFeedbackCount?: number | null;
+  clientOpenJobsCount?: number | null;
+  clientActiveContractsCount?: number | null;
+  clientTotalHiresCount?: number | null;
   proposalsCount: number | null;
   proposalsCountKnown: boolean;
   isPaymentVerified: boolean;
