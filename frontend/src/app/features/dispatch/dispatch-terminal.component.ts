@@ -84,7 +84,15 @@ export class DispatchTerminalComponent {
   public readonly selectedJob = signal<JobReportItem | null>(null);
   public readonly copied = signal<boolean>(false);
   public readonly showRoadmap = signal<boolean>(true);
+  public readonly showFactorDetails = signal<boolean>(false);
+  public readonly showAuditGrid = signal<boolean>(true);
+  public readonly showDriversSection = signal<boolean>(true);
+  public readonly showDragsSection = signal<boolean>(true);
+  public readonly showProposalSection = signal<boolean>(true);
+  public readonly showAtsSection = signal<boolean>(true);
   public readonly showTechnicalProposal = signal<boolean>(false);
+  public readonly isDocumentStudioOpen = signal<boolean>(false);
+  public readonly activeDocumentTab = signal<'job_description' | 'technical' | 'ats_cv' | 'ats_letter' | 'roadmap'>('technical');
   public readonly isRegenerating = signal<boolean>(false);
   public readonly selectedProofStoryKey = signal<string>('');
   public readonly successBanner = signal<string>('');
@@ -191,6 +199,12 @@ export class DispatchTerminalComponent {
    */
   @HostListener('window:keydown', ['$event'])
   public handleKeyboardEvent(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.isDocumentStudioOpen()) {
+      event.preventDefault();
+      this.closeDocumentStudio();
+      return;
+    }
+
     const activeEl = document.activeElement;
     const tagName = activeEl?.tagName.toLowerCase();
     if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') {
@@ -394,6 +408,47 @@ export class DispatchTerminalComponent {
     };
   }
 
+  public openDocumentStudio(tab: 'job_description' | 'technical' | 'ats_cv' | 'ats_letter' | 'roadmap' = 'technical'): void {
+    this.activeDocumentTab.set(tab);
+    this.isDocumentStudioOpen.set(true);
+  }
+
+  public closeDocumentStudio(): void {
+    this.isDocumentStudioOpen.set(false);
+  }
+
+  public toggleFactorDetails(): void {
+    const next = !this.showFactorDetails();
+    this.showFactorDetails.set(next);
+    if (next) {
+      this.showAuditGrid.set(true);
+      this.showDriversSection.set(true);
+      this.showDragsSection.set(true);
+    }
+  }
+
+  public getCriticalDragAlerts(job: JobReportItem): string[] {
+    const alerts: string[] = [];
+    if (job.proposalsAlreadyIn != null && job.proposalsAlreadyIn > 15) {
+      alerts.push(`⚠ ${job.proposalsAlreadyIn} prop.`);
+    }
+    if (job.clientHireRate != null && job.clientHireRate < 25) {
+      alerts.push(`⚠ ${job.clientHireRate}% contratación`);
+    }
+    if (job.capReason) {
+      if (job.capReason.includes('RATE_BELOW_MIN')) {
+        alerts.push('⚠ Tarifa < mínimo');
+      } else if (job.capReason.includes('EXPIRED')) {
+        alerts.push('⚠ Vacante expirada');
+      } else if (job.capReason.includes('FILLED_POSITION')) {
+        alerts.push('⚠ Posición cubierta');
+      } else if (job.isCapped) {
+        alerts.push(`⚠ ${job.capReason.split(':')[0]}`);
+      }
+    }
+    return alerts;
+  }
+
   public getClientBadge(job: JobReportItem): { label: string; class: string; scoreClass: string; barClass: string; subtitle: string; desc: string } {
     const score = job.clientQualityScore ?? 0;
     const spend = job.clientTotalSpent || 0;
@@ -576,20 +631,22 @@ export class DispatchTerminalComponent {
   public readonly isDownloadingCoverLetter = signal<boolean>(false);
   public readonly tailoredApplicationLang = signal<'en' | 'es'>('en');
   public readonly copiedTailoredLetter = signal<boolean>(false);
-  public readonly pdfPreviewDocType = signal<'cv' | 'cover_letter' | null>(null);
+  public readonly pdfPreviewDocType = signal<'technical' | 'cv' | 'cover_letter' | null>(null);
   public readonly pdfPreviewUrl = signal<SafeResourceUrl | null>(null);
   public readonly isLoadingPdfPreview = signal<boolean>(false);
   private readonly sanitizer = inject(DomSanitizer);
   private rawPdfPreviewObjectUrl: string | null = null;
 
-  public previewPdf(job: JobReportItem, docType: 'cv' | 'cover_letter'): void {
+  public previewPdf(job: JobReportItem, docType: 'technical' | 'cv' | 'cover_letter'): void {
     if (!job || !job.id || this.isLoadingPdfPreview()) return;
     this.isLoadingPdfPreview.set(true);
     this.pdfPreviewDocType.set(docType);
 
-    const obs = docType === 'cv'
-      ? this.report.fetchCvPdfBlob(job.id, this.tailoredApplicationLang())
-      : this.report.fetchCoverLetterPdfBlob(job.id, this.tailoredApplicationLang());
+    const obs = docType === 'technical'
+      ? this.report.fetchTechnicalProposalPdfBlob(job.id)
+      : docType === 'cv'
+        ? this.report.fetchCvPdfBlob(job.id, this.tailoredApplicationLang())
+        : this.report.fetchCoverLetterPdfBlob(job.id, this.tailoredApplicationLang());
 
     obs.subscribe({
       next: (blob) => {
@@ -624,7 +681,8 @@ export class DispatchTerminalComponent {
     if (!job || !job.id || this.isTailoringApplication()) return;
     this.isTailoringApplication.set(true);
 
-    this.report.tailorApplication(job.id, this.tailoredApplicationLang()).subscribe({
+    const forceRefresh = Boolean(job.tailoredCoverLetter);
+    this.report.tailorApplication(job.id, this.tailoredApplicationLang(), forceRefresh).subscribe({
       next: (res) => {
         this.isTailoringApplication.set(false);
         if (res.success) {
@@ -636,6 +694,10 @@ export class DispatchTerminalComponent {
             tailoredQuestions: res.interviewQuestions || [],
             detectedCompany: res.detectedCompany || j.companyName || undefined,
           } : null);
+
+          if (this.activeDocumentTab() === 'ats_cv') {
+            this.previewPdf(job, 'cv');
+          }
 
           this.successBanner.set('✨ CV y Cover Letter adaptados exitosamente con IA (Protocolo Anti-Slop).');
           setTimeout(() => this.successBanner.set(''), 4500);

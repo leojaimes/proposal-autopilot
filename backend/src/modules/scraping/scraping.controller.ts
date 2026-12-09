@@ -2399,13 +2399,16 @@ isActive: true,
           });
         }
 
-        // Frescura
-        if (ev.recencyScore >= 85) {
+        // Frescura (calculada con la antigüedad real de postedAt para evitar contradicciones)
+        const ageHours = job.postedAtKnown && job.postedAt
+          ? Math.max(0, (Date.now() - new Date(job.postedAt).getTime()) / 3600000)
+          : null;
+        if (ageHours != null ? ageHours < 6 : ev.recencyScore >= 85) {
           drivers.push({
             title: 'Vacante ultra fresca (<6h)',
             description: 'Publicada recientemente; el cliente está activo en plataforma revisando propuestas en tiempo real.',
           });
-        } else if (ev.recencyScore <= 50) {
+        } else if (ageHours != null ? ageHours > 24 : ev.recencyScore <= 50) {
           drags.push({
             title: 'Vacante con antigüedad (>24h)',
             description: 'Publicada hace más de 24 horas; ventana inicial de postulación superada.',

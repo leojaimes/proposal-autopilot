@@ -641,14 +641,13 @@ Your task is to adapt my CV specifically to the job description while keeping it
 * Do NOT copy requirements from the job description into my experience unless my CV already supports them.
 * Do NOT fabricate metrics. If a metric is not explicitly supported by my CV, do not create one.
 * Keep my actual career profile and background intact.
-* CRITICAL (PRESERVE ALL PROJECTS & EDUCATION): You MUST preserve ALL companies, ALL jobs, and ALL projects under every company from the base CV intact. Do NOT drop, delete or omit ANY project (e.g. AI Publications Platform, PepperTix Web App, Pepper Tix Backend, Pepper Videos Mobile, Pepper Bot must ALL be kept). You may tailor their descriptions to highlight relevant achievements. You MUST also keep all education and language entries intact.
-* Prioritize relevant technologies and experience for the specific position.
+* CRITICAL (PRESERVE ALL PROJECTS & EDUCATION): You MUST preserve ALL companies, ALL jobs, and ALL projects under every company from the provided BASE CV DATA intact. Do NOT drop, delete or omit ANY project, education, or language entry. You may tailor their descriptions to highlight relevant achievements.
+* Prioritize relevant technologies, tools, domains, and experience for the specific position.
 * Keep the language natural and credible, not overly corporate or AI-generated.
 
-### CANDIDATE TIMELINE & REALISTIC CHRONOLOGY (CRITICAL)
-* The candidate has 10+ years of solid foundation in full-stack software development (building web applications, multi-tenant SaaS platforms, internal tools, Node/NestJS, TypeScript, React/Vue, MongoDB/PostgreSQL, CI/CD).
-* OVER THE PAST YEAR / RECENT WORK: The candidate has deeply focused on AI-augmented software development, utilizing daily AI coding agents (Claude Code, Gemini, Codex) and prompt engineering alongside Spec-Driven Development (SDD) to accelerate software delivery and build internal automations.
-* NEVER claim or imply that the candidate has 10 years of AI experience.
+### CANDIDATE PROFILE & REALISTIC CHRONOLOGY (CRITICAL)
+* Ground every claim strictly in the provided BASE CV DATA (role: "${baseData.profile.role}", summary, skills_technical, experience, and proof stories).
+* NEVER invent years of experience, stacks, employers, or AI workflows that are not explicitly present in BASE CV DATA.
 
 ### HUMANIZER & AUTHENTIC VOICE PROTOCOL (ANTI-AI-SLOP)
 * Ban stock AI words: "delve", "testament", "tapestry", "beacon", "pivotal", "landscape", "bolster", "spearhead".
@@ -657,15 +656,15 @@ Your task is to adapt my CV specifically to the job description while keeping it
 ### COMPANION COVER LETTER GENERATION
 ${companyContextSection}
 In addition to the tailored CV, write a compelling, concise, and professional companion Cover Letter:
-* Tone: Professional, direct, humble yet confident, technically credible.
-* Structure: Exactly 3 to 4 focused paragraphs (Opening with 10 years full-stack + 1 year AI agents, technical alignment, operational realism at Spotlight Studio, courteous closing).
+* Tone: Professional, direct, humble yet confident, and authentic to the candidate's actual discipline (${baseData.profile.role}).
+* Structure: Exactly 3 to 4 focused paragraphs (Opening grounded in the candidate's actual role and summary from BASE CV DATA, alignment of their real skills and documented projects/companies with the job description, courteous closing).
 * Language: Must match the requested language (${isEn ? 'ENGLISH' : 'SPANISH'}).
 
 Return pure JSON matching this exact structure:
 {
   "detected_company": "${company !== 'empresa' ? company : 'Detected company'}",
-  "changes_made": ["Highlighted NestJS and SaaS experience", "Aligned summary to backend needs"],
-  "interview_questions": ["How do you ensure architecture rigor when working with AI coding agents?"],
+  "changes_made": ["Aligned summary and skills to job requirements"],
+  "interview_questions": ["How does your documented experience align with the core goals of this role?"],
   "cover_letter": {
     "recipient": "Hiring Team / Engineering Leadership",
     "subject": "Application for ${baseData.profile.role} position",
@@ -791,27 +790,46 @@ ${JSON.stringify(baseData)}`;
       ? (isEn ? ` and directly contribute to ${displayCompany}'s ${companyProfile.coreProduct}` : ` y contribuir directamente a sus soluciones de ${companyProfile.coreProduct}`)
       : '';
 
+    const roleTitle = base.profile?.role?.trim() || (isEn ? 'Specialist' : 'Especialista');
+    const summaryLine = base.summary?.text?.trim() || '';
+    const topSkills = (base.skills_technical || [])
+      .flatMap((cat) => cat.items || [])
+      .filter(Boolean)
+      .slice(0, 6);
+    const skillsList = topSkills.length > 0
+      ? topSkills.join(', ')
+      : roleTitle;
+
+    const firstExp = base.experience?.[0];
+    const expSnippetEn = firstExp
+      ? `At ${firstExp.company}${firstExp.title ? ` (${firstExp.title})` : ''}, ${firstExp.description ? firstExp.description : firstExp.projects?.[0]?.description || `I delivered work centered on ${skillsList}`}.`
+      : `My work focuses on delivering measurable outcomes in ${skillsList}.`;
+    const expSnippetEs = firstExp
+      ? `En ${firstExp.company}${firstExp.title ? ` (${firstExp.title})` : ''}, ${firstExp.description ? firstExp.description : firstExp.projects?.[0]?.description || `desarrollé proyectos enfocados en ${skillsList}`}.`
+      : `Mi trabajo se enfoca en entregar resultados medibles en ${skillsList}.`;
+
     const paragraphs = isEn
       ? [
-          `I am writing to express my strong interest in joining ${displayCompany}${missionSnippet}. With over 10 years of experience in full-stack software development, and having focused deeply over the past year on AI-assisted engineering workflows (working daily with Claude Code, Gemini, and Codex), I deliver clean, production-grade systems rapidly.`,
-          `My technical foundation centers around Node.js/NestJS, TypeScript, React, and PostgreSQL. At Spotlight Studio, I led the architecture of multi-tenant SaaS platforms and automated pipelines, ensuring environment parity with Docker and GitHub Actions CI/CD while keeping code maintainable and well-tested.`,
-          `I welcome the opportunity to discuss how my hands-on background and delivery speed can directly support ${displayCompany}. Thank you for your time and consideration.`,
+          `I am writing to express my strong interest in joining ${displayCompany}${missionSnippet} as a ${roleTitle}.${summaryLine ? ` ${summaryLine}` : ''}`,
+          `My core background centers on ${skillsList}. ${expSnippetEn}`,
+          `I welcome the opportunity to discuss how my hands-on experience as a ${roleTitle} can directly support ${displayCompany}. Thank you for your time and consideration.`,
         ]
       : [
-          `Me dirijo a ustedes para expresar mi firme interés en integrarme a ${displayCompany}${missionSnippet}. Con más de 10 años de trayectoria en desarrollo de software full-stack, y habiéndome enfocado profundamente durante el último año en flujos de desarrollo asistido por IA (trabajando diariamente con Claude Code, Gemini y Codex), entrego sistemas limpios y listos para producción con alta velocidad.`,
-          `Mi base técnica se centra en Node.js/NestJS, TypeScript, Vue/React y PostgreSQL/MongoDB. En Spotlight Studio, diseñé y lideré plataformas SaaS multi-inquilino y pipelines automatizados, garantizando paridad de entornos con Docker y CI/CD en GitHub Actions manteniendo código testeado y robusto.`,
-          `Agradezco su consideración y quedo a su entera disposición para conversar sobre cómo mi experiencia práctica puede sumar valor inmediato a ${displayCompany}.`,
+          `Me dirijo a ustedes para expresar mi firme interés en integrarme a ${displayCompany}${missionSnippet} como ${roleTitle}.${summaryLine ? ` ${summaryLine}` : ''}`,
+          `Mi especialidad se centra en ${skillsList}. ${expSnippetEs}`,
+          `Agradezco su consideración y quedo a su disposición para conversar sobre cómo mi experiencia en ${roleTitle} puede aportar valor inmediato a ${displayCompany}.`,
         ];
 
     return {
       detectedCompany: company !== 'empresa' ? company : 'Acme Corp',
       changesMade: [
-        'Resumen adaptado destacando arquitectura backend y aceleración con agentes de IA',
-        'Habilidades técnicas priorizadas para stack moderno',
+        isEn ? `Aligned summary and cover letter to ${roleTitle}` : `Resumen y carta alineados al perfil ${roleTitle}`,
+        isEn ? `Prioritized core skills: ${skillsList}` : `Habilidades priorizadas: ${skillsList}`,
       ],
       interviewQuestions: [
-        '¿Cómo garantizas la calidad arquitectónica y cobertura de pruebas cuando utilizas agentes de IA?',
-        '¿Cómo estructuras un sistema multi-tenant seguro en NestJS?',
+        isEn
+          ? `How have you applied ${topSkills[0] || roleTitle} to solve similar challenges?`
+          : `¿Cómo has aplicado ${topSkills[0] || roleTitle} para resolver retos similares?`,
       ],
       coverLetter: {
         recipient: isEn ? 'Hiring Team / Engineering Leadership' : 'Equipo de Selección & Liderazgo Técnico',

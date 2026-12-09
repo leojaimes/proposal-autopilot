@@ -207,5 +207,45 @@ describe('CvTailorService - TDD Suite (Publications Parity)', () => {
       service.adaptCvAndCoverLetter = orig;
     }
   });
+
+  it('adaptCvAndCoverLetter_uses_actual_candidate_profile_without_hardcoded_fullstack_text', async () => {
+    const uxBaseCv = service.buildBaseCvFromProfile({
+      personaName: 'Armando Russi',
+      roleTitle: 'AI-Native UX Architect',
+      offerHeadline: 'Product & UX Architect specializing in Design Systems and high-conversion SaaS flows.',
+      coreRoles: ['Product Designer', 'UX Architect'],
+      searchKeywords: ['Figma', 'Design System', 'B2B SaaS'],
+      ownerEmail: 'armandorussi@gmail.com',
+      proofStories: [
+        {
+          keyCode: 'META_FINTECH_UX_STANDARDS',
+          companyOrProduct: 'Meta Fintech',
+          impactMetric: 'Cut design-related development cycles by 25%',
+          domainTags: ['Figma', 'Fintech'],
+        },
+      ],
+      lang: 'en',
+    });
+
+    const prevKey = (service as any).geminiApiKey;
+    (service as any).geminiApiKey = '';
+    try {
+      const result = await service.adaptCvAndCoverLetter({
+        jobDescription: 'Looking for an Editorial-grade Figma Product Designer for our B2B SaaS dashboard.',
+        companyName: 'Stripe Studio',
+        lang: 'en',
+        baseCv: uxBaseCv,
+      });
+
+      const fullLetter = result.coverLetter.paragraphs.join(' ');
+      assert.ok(fullLetter.includes('AI-Native UX Architect'), 'Cover letter must reflect candidate role');
+      assert.ok(fullLetter.includes('Meta Fintech') || fullLetter.includes('Figma'), 'Cover letter must reflect candidate proof/skills');
+      assert.ok(!fullLetter.includes('Spotlight Studio'), 'Cover letter must NOT leak hardcoded Spotlight Studio');
+      assert.ok(!fullLetter.includes('NestJS'), 'Cover letter must NOT leak hardcoded NestJS');
+      assert.ok(!fullLetter.includes('PostgreSQL'), 'Cover letter must NOT leak hardcoded PostgreSQL');
+    } finally {
+      (service as any).geminiApiKey = prevKey;
+    }
+  });
 });
 

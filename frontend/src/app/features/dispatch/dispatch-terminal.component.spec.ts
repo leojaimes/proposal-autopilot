@@ -70,4 +70,52 @@ describe('DispatchTerminalComponent.getClientBadge', () => {
     expect(badge.label).toBe('Login Required');
     expect(badge.desc).toContain('Login required');
   });
+
+  it('extracts critical drag alerts for above-the-fold summary and keeps detailed drivers/drags collapsed by default', () => {
+    const alerts = (DispatchTerminalComponent.prototype as any).getCriticalDragAlerts({
+      ...baseJob,
+      proposalsAlreadyIn: 56,
+      isCapped: true,
+      capReason: 'RATE_BELOW_MIN: Tarifa máxima ($30/h) muy por debajo de tu mínimo calibrado ($125/h)',
+      drags: [{ title: 'Alta competencia saturada', description: '56 freelancers' }],
+    });
+    expect(alerts.some((a: string) => a.includes('56 prop.'))).toBeTrue();
+    expect(alerts.some((a: string) => a.includes('Tarifa < mínimo'))).toBeTrue();
+  });
+
+  it('opens full-screen document studio on the selected document tab and switches between tabs', () => {
+    const mockCtx: any = {
+      isDocumentStudioOpen: { value: false, set(v: boolean) { this.value = v; } },
+      activeDocumentTab: { value: 'technical', set(v: string) { this.value = v; } },
+    };
+    (DispatchTerminalComponent.prototype as any).openDocumentStudio.call(mockCtx, 'ats_cv');
+    expect(mockCtx.isDocumentStudioOpen.value).toBeTrue();
+    expect(mockCtx.activeDocumentTab.value).toBe('ats_cv');
+
+    (DispatchTerminalComponent.prototype as any).openDocumentStudio.call(mockCtx, 'roadmap');
+    expect(mockCtx.activeDocumentTab.value).toBe('roadmap');
+
+    (DispatchTerminalComponent.prototype as any).openDocumentStudio.call(mockCtx, 'job_description');
+    expect(mockCtx.isDocumentStudioOpen.value).toBeTrue();
+    expect(mockCtx.activeDocumentTab.value).toBe('job_description');
+  });
+
+  it('closes full-screen document studio on closeDocumentStudio() or Escape key without losing selectedJob', () => {
+    let closed = false;
+    const mockCtx: any = {
+      isDocumentStudioOpen: Object.assign(() => true, { set: (v: boolean) => { if (!v) closed = true; } }),
+      closeDocumentStudio: (DispatchTerminalComponent.prototype as any).closeDocumentStudio,
+    };
+    mockCtx.closeDocumentStudio();
+    expect(closed).toBeTrue();
+
+    closed = false;
+    let prevented = false;
+    (DispatchTerminalComponent.prototype as any).handleKeyboardEvent.call(mockCtx, {
+      key: 'Escape',
+      preventDefault: () => { prevented = true; },
+    });
+    expect(prevented).toBeTrue();
+    expect(closed).toBeTrue();
+  });
 });

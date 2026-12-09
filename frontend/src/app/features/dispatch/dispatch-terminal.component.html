@@ -253,22 +253,11 @@
                     <span>Publicado {{ formatRelativeTime(current.postedAt) }}</span>
                   </span>
 
-                  <!-- ID + VER EN UPWORK / LINKEDIN BUTTON IN HEADER -->
+                  <!-- ID EN HEADER (Sin botón duplicado de Abrir en Upwork) -->
                   <div class="ml-auto flex items-center gap-2">
                     <span class="text-content-muted text-[11px] font-mono px-2 py-1 bg-[#171b26] rounded border border-white/[0.06]">
                       ID: {{ current.platform === 'LINKEDIN' ? 'LI' : 'UP' }}-{{ current.id.slice(0, 8).toUpperCase() }}
                     </span>
-                    <a [href]="current.directApplyUrl || current.applyLink" target="_blank"
-                       class="px-3.5 py-1 rounded-lg font-mono text-xs font-extrabold shadow-md transition flex items-center gap-1.5 group transform active:scale-95"
-                       [ngClass]="current.platform === 'LINKEDIN'
-                         ? 'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white'
-                         : 'bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950'"
-                       [title]="current.platform === 'LINKEDIN' ? 'Abrir vacante en LinkedIn / ATS directo' : 'Abrir vacante en Upwork'">
-                      <span>{{ current.platform === 'LINKEDIN' ? 'Ver en LinkedIn' : ('terminal.view_upwork' | translate) }}</span>
-                      <svg class="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
-                      </svg>
-                    </a>
                   </div>
                 </div>
 
@@ -314,14 +303,20 @@
 
                 <!-- Upwork-Style Project Kickoff Snippet in Header -->
                 @if (current.jobDescription) {
-                  <div class="pt-2.5 border-t border-white/[0.06] text-xs text-content-secondary leading-relaxed font-sans line-clamp-3 hover:line-clamp-none transition-all cursor-pointer group"
-                       title="Texto inicial de la vacante en Upwork (clic para expandir)">
-                    <span class="text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 mb-1">
-                      <svg class="w-3 h-3 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                      </svg>
-                      {{ current.platform === 'LINKEDIN' ? 'Resumen & About Us de la Vacante:' : 'Inicio del Proyecto en Upwork:' }}
-                    </span>
+                  <div (click)="openDocumentStudio('job_description')"
+                       class="pt-2.5 border-t border-white/[0.06] text-xs text-content-secondary leading-relaxed font-sans line-clamp-3 hover:bg-white/[0.02] rounded-lg px-2 -mx-2 pb-1.5 transition-colors cursor-pointer group"
+                       title="Clic para abrir la vacante completa en el visor">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <span class="text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                        <svg class="w-3 h-3 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        {{ current.platform === 'LINKEDIN' ? 'Resumen & About Us de la Vacante:' : 'Inicio del Proyecto en Upwork:' }}
+                      </span>
+                      <span class="text-[10px] font-mono text-cyan-300 opacity-70 group-hover:opacity-100 transition-opacity">
+                        Ver completa ↗
+                      </span>
+                    </div>
                     <p class="text-slate-300 whitespace-pre-line">{{ current.jobDescription }}</p>
                   </div>
                 }
@@ -365,11 +360,11 @@
                   </span>
                 </div>
 
-                <!-- Primary Button in Header -->
-                <a [href]="current.applyLink" target="_blank"
-                   class="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-mono text-xs font-black shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-1.5 group transform active:scale-95"
-                   title="Abrir vacante original directamente en Upwork">
-                  <span>{{ 'terminal.view_upwork' | translate }}</span>
+                <!-- Secondary Link Button in Header (single external CTA) -->
+                <a [href]="current.directApplyUrl || current.applyLink" target="_blank"
+                   class="w-full py-2 px-3 rounded-xl bg-[#171b26] hover:bg-white/[0.08] text-cyan-300 border border-cyan-500/30 font-mono text-xs font-bold transition-all flex items-center justify-center gap-1.5 group"
+                   [title]="current.platform === 'LINKEDIN' ? 'Abrir vacante original en LinkedIn / ATS' : 'Abrir vacante original directamente en Upwork'">
+                  <span>{{ current.platform === 'LINKEDIN' ? 'Ver en LinkedIn' : ('terminal.view_upwork' | translate) }}</span>
                   <svg class="w-3.5 h-3.5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
                   </svg>
@@ -378,24 +373,33 @@
             </div>
 
             <!-- Algorithmic Diagnostic Strip & Decisional Memo -->
-            <div class="p-4 rounded-xl bg-[#0a0e18] border border-border-subtle/70 text-xs space-y-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold text-white">{{ 'terminal.diagnostic_title' | translate }}</span>
-                  <div class="flex items-center gap-1.5 font-mono text-xs bg-[#171b26] px-2.5 py-0.5 rounded border border-white/[0.08]">
-                    <span class="text-content-muted">Skill:</span>
-                    <span class="font-bold text-cyan-400">{{ current.skillScore ?? 0 }}%</span>
-                    <span class="text-white/20">|</span>
-                    <span class="text-content-muted">AI:</span>
-                    <span class="font-bold text-indigo-400">{{ current.aiFeasibilityScore ?? 0 }}%</span>
-                    <span class="text-white/20">|</span>
-                    <span class="text-content-muted">Cliente:</span>
-                    <span class="font-bold text-emerald-400">{{ current.clientQualityScore ?? 0 }}%</span>
-                    <span class="text-white/20">|</span>
-                    <span class="text-content-muted">Frescura:</span>
-                    <span class="font-bold text-amber-400">{{ current.recencyScore ?? 0 }}%</span>
-                  </div>
+            </div>
+
+          <!-- 2. CONTENEDOR ÚNICO DE DECISIÓN & DIAGNÓSTICO DEL SCORE -->
+          <div class="p-4 sm:p-5 rounded-2xl bg-[#0a0e18] border border-border-subtle/70 text-xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-white">{{ 'terminal.diagnostic_title' | translate }}</span>
+                <div class="flex items-center gap-1.5 font-mono text-xs bg-[#171b26] px-2.5 py-0.5 rounded border border-white/[0.08]">
+                  <span class="text-content-muted">Skill:</span>
+                  <span class="font-bold text-cyan-400">{{ current.skillScore ?? 0 }}%</span>
+                  <span class="text-white/20">|</span>
+                  <span class="text-content-muted">Competencia:</span>
+                  <span class="font-bold text-indigo-400">{{ current.aiFeasibilityScore ?? 0 }}%</span>
+                  <span class="text-white/20">|</span>
+                  <span class="text-content-muted">Cliente:</span>
+                  <span class="font-bold text-emerald-400">{{ current.clientQualityScore ?? 0 }}%</span>
+                  <span class="text-white/20">|</span>
+                  <span class="text-content-muted">Frescura:</span>
+                  <span class="font-bold text-amber-400">{{ current.recencyScore ?? 0 }}%</span>
                 </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 ml-auto">
+                @for (alert of getCriticalDragAlerts(current); track alert) {
+                  <span class="text-[11px] font-mono font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 px-2 py-0.5 rounded-md">
+                    {{ alert }}
+                  </span>
+                }
                 @if (current.suggestedProofStory && current.suggestedProofStory !== 'NONE') {
                   <div class="flex items-center gap-1.5 font-mono text-[11px]">
                     <span class="text-content-muted">{{ 'terminal.authority_case' | translate }}</span>
@@ -404,136 +408,146 @@
                     </span>
                   </div>
                 }
-              </div>
-              <div class="text-content-secondary leading-relaxed flex items-start gap-2 pt-1 border-t border-white/[0.04]">
-                <svg lucideLightbulb class="w-4 h-4 text-cyan-400 flex-shrink-0 mt-0.5"></svg>
-                <span>{{ current.scoreNotes }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. HERO DECISION / RECOMMENDATION BANNER (Stitch Design) -->
-          @if (current.fitScore >= 70 && !current.isCapped) {
-            <!-- GOLDEN MATCH RECOMMENDATION BANNER -->
-            <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#172233] via-[#101724] to-[#172233] border border-emerald-500/40 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-fadeIn">
-              <div class="flex items-start gap-3.5">
-                <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30 shadow-[0_0_12px_rgba(78,222,163,0.3)]">
-                  <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <circle cx="12" cy="12" r="9" stroke-width="2"/>
-                    <circle cx="12" cy="12" r="5" stroke-width="2"/>
-                    <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                <button type="button"
+                        (click)="toggleFactorDetails()"
+                        [attr.aria-expanded]="showFactorDetails()"
+                        aria-label="Expandir o colapsar desglose del score"
+                        class="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-cyan-500/10 border border-white/[0.1] hover:border-cyan-400/40 flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60">
+                  <svg class="w-3.5 h-3.5 text-content-muted hover:text-cyan-300 transition-transform duration-200" [class.rotate-180]="showFactorDetails()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                   </svg>
-                </div>
-                <div class="flex flex-col gap-1">
-                  <div class="flex items-center gap-2">
-                    <h3 class="text-sm md:text-base font-bold text-white font-headline">
-                      {{ 'terminal.golden_match_title' | translate }}
-                    </h3>
-                    <span class="bg-[#34d399] text-black px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase shadow-sm">
-                      {{ 'terminal.high_priority' | translate }}
-                    </span>
-                  </div>
-                  <p class="text-xs md:text-sm text-slate-300 max-w-3xl leading-relaxed font-sans">
-                    {{ getGoldenMatchText(current) }}
-                  </p>
-                </div>
-              </div>
-              <div class="flex items-center gap-2.5 shrink-0 w-full md:w-auto">
-                <button (click)="focusProposal()"
-                        class="flex-1 md:flex-initial px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-900/30 transition transform active:scale-95">
-                  <svg lucideZap class="w-4 h-4"></svg>
-                  <span>{{ 'terminal.draft_proposal_now' | translate }}</span>
                 </button>
               </div>
             </div>
-          } @else if (current.fitLabel === 'Medium' && !current.isCapped) {
-            <!-- MEDIUM FIT RECOMMENDATION BANNER -->
-            <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#1c1a16] via-[#141b29] to-[#1c1a16] border border-amber-500/40 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-fadeIn">
-              <div class="flex items-start gap-3.5">
-                <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
-                  <svg lucideLightbulb class="w-5 h-5 text-amber-400"></svg>
-                </div>
-                <div class="flex flex-col gap-1">
-                  <div class="flex items-center gap-2">
-                    <h3 class="text-sm md:text-base font-bold text-white font-headline">
-                      {{ 'terminal.qualified_title' | translate }}
-                    </h3>
-                    <span class="bg-amber-400 text-black px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase shadow-sm">
-                      Fit Medio ({{ current.fitScore }}/100)
-                    </span>
-                  </div>
-                  <p class="text-xs md:text-sm text-slate-300 max-w-3xl leading-relaxed font-sans">
-                    Afinidad técnica del <strong class="text-amber-400 font-mono">{{ current.skillScore ?? 0 }}%</strong>. {{ current.scoreNotes }}. Puedes forzar la generación de propuesta personalizada con IA o descartar si está fuera de tus prioridades del día.
-                  </p>
-                </div>
-              </div>
-              <div class="flex items-center gap-2.5 shrink-0 w-full md:w-auto">
-                <button (click)="regenerateProposal()"
-                        class="flex-1 md:flex-initial px-4 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-xs font-semibold border border-white/[0.1] transition-colors flex items-center justify-center gap-2">
-                  <span>{{ 'terminal.force_ai' | translate }} [G]</span>
-                </button>
-              </div>
-            </div>
-          } @else if (current.isCapped || current.fitLabel === 'Low') {
-            <!-- SAFETY CEILING / DECISION GUIDANCE BANNER (Stitch Guardrail) -->
-            <div class="p-4 bg-rose-500/10 border-l-4 border-rose-500 rounded-r-2xl border-y border-r border-rose-500/25 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md animate-fadeIn">
-              <div class="flex items-start gap-3">
-                <div class="p-2 bg-rose-500/20 text-rose-400 rounded-xl shrink-0 mt-0.5">
-                  <svg lucideShieldAlert class="w-5 h-5 text-rose-400"></svg>
-                </div>
-                <div class="flex flex-col gap-0.5">
-                  <div class="flex items-center gap-2">
-                    <h4 class="text-xs md:text-sm font-bold text-white font-headline">
-                      {{ 'terminal.safety_ceiling_title' | translate }}
-                    </h4>
-                    <span class="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30 uppercase">
-                      {{ 'terminal.safety_ceiling_badge' | translate }}
-                    </span>
-                  </div>
-                  <p class="text-xs text-content-secondary max-w-2xl leading-relaxed">
-                    {{ current.capReason || 'El motor detectó un desalineamiento con tus keywords o tarifa mínima calibrada.' }}
-                    Postular aquí representa un <strong class="text-rose-400">gasto estimado de 16 Connects (~$2.40 USD)</strong> de baja conversión.
-                  </p>
-                </div>
-              </div>
-              <!-- Quick Actions in Banner -->
-              <div class="flex items-center gap-2 shrink-0 self-end md:self-center">
-                <button (click)="discardCurrentJob()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold rounded-xl shadow transition-colors">
-                  <span>{{ 'terminal.discard_lead' | translate }}</span>
-                  <kbd class="kbd-shortcut bg-black/40 px-1 rounded text-[10px]">D</kbd>
-                </button>
-                <button (click)="regenerateProposal()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/[0.08] hover:bg-white/[0.15] text-white text-xs font-semibold rounded-xl border border-white/[0.1] transition-colors">
-                  <span>{{ 'terminal.force_ai' | translate }}</span>
-                  <kbd class="kbd-shortcut bg-black/40 px-1 rounded text-[10px]">G</kbd>
-                </button>
-              </div>
-            </div>
-          }
 
-          <!-- 3. AUDITORÍA DECISIONAL DEL ALGORITMO & SCORECARD CUADRANTE (Stitch Design) -->
-          <div class="space-y-4">
-            <div class="flex items-center justify-between border-b border-border-subtle/50 pb-2">
+          @if (showFactorDetails()) {
+            <div class="space-y-4 pt-3 border-t border-white/[0.06] animate-fadeIn">
+            <!-- HERO DECISION / RECOMMENDATION BANNER (Dentro del contenedor de diagnóstico) -->
+            @if (current.fitScore >= 70 && !current.isCapped) {
+              <!-- GOLDEN MATCH RECOMMENDATION BANNER -->
+              <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#172233] via-[#101724] to-[#172233] border border-emerald-500/40 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-fadeIn">
+                <div class="flex items-start gap-3.5">
+                  <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/30 shadow-[0_0_12px_rgba(78,222,163,0.3)]">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <circle cx="12" cy="12" r="9" stroke-width="2"/>
+                      <circle cx="12" cy="12" r="5" stroke-width="2"/>
+                      <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                    </svg>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-sm md:text-base font-bold text-white font-headline">
+                        {{ 'terminal.golden_match_title' | translate }}
+                      </h3>
+                      <span class="bg-[#34d399] text-black px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase shadow-sm">
+                        {{ 'terminal.high_priority' | translate }}
+                      </span>
+                    </div>
+                    <p class="text-xs md:text-sm text-slate-300 max-w-3xl leading-relaxed font-sans">
+                      {{ getGoldenMatchText(current) }}
+                    </p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2.5 shrink-0 w-full md:w-auto">
+                  <button (click)="focusProposal()"
+                          class="flex-1 md:flex-initial px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-900/30 transition transform active:scale-95">
+                    <svg lucideZap class="w-4 h-4"></svg>
+                    <span>{{ 'terminal.draft_proposal_now' | translate }}</span>
+                  </button>
+                </div>
+              </div>
+            } @else if (current.fitLabel === 'Medium' && !current.isCapped) {
+              <!-- MEDIUM FIT RECOMMENDATION BANNER -->
+              <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-[#1c1a16] via-[#141b29] to-[#1c1a16] border border-amber-500/40 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-fadeIn">
+                <div class="flex items-start gap-3.5">
+                  <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/30">
+                    <svg lucideLightbulb class="w-5 h-5 text-amber-400"></svg>
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-sm md:text-base font-bold text-white font-headline">
+                        {{ 'terminal.qualified_title' | translate }}
+                      </h3>
+                      <span class="bg-amber-400 text-black px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase shadow-sm">
+                        Fit Medio ({{ current.fitScore }}/100)
+                      </span>
+                    </div>
+                    <p class="text-xs md:text-sm text-slate-300 max-w-3xl leading-relaxed font-sans">
+                      Afinidad técnica del <strong class="text-amber-400 font-mono">{{ current.skillScore ?? 0 }}%</strong>. Revisa la propuesta optimizada o descarta si está fuera de tus prioridades del día.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            } @else if (current.isCapped || current.fitLabel === 'Low') {
+              <!-- SAFETY CEILING / DECISION GUIDANCE BANNER (Stitch Guardrail) -->
+              <div class="p-4 bg-rose-500/10 border-l-4 border-rose-500 rounded-r-2xl border-y border-r border-rose-500/25 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md animate-fadeIn">
+                <div class="flex items-start gap-3">
+                  <div class="p-2 bg-rose-500/20 text-rose-400 rounded-xl shrink-0 mt-0.5">
+                    <svg lucideShieldAlert class="w-5 h-5 text-rose-400"></svg>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <div class="flex items-center gap-2">
+                      <h4 class="text-xs md:text-sm font-bold text-white font-headline">
+                        {{ 'terminal.safety_ceiling_title' | translate }}
+                      </h4>
+                      <span class="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30 uppercase">
+                        {{ 'terminal.safety_ceiling_badge' | translate }}
+                      </span>
+                    </div>
+                    <p class="text-xs text-content-secondary max-w-2xl leading-relaxed">
+                      {{ current.capReason || 'El motor detectó un desalineamiento con tus keywords o tarifa mínima calibrada.' }}
+                      Postular aquí representa un <strong class="text-rose-400">gasto estimado de 16 Connects (~$2.40 USD)</strong> de baja conversión.
+                    </p>
+                  </div>
+                </div>
+                <!-- Quick Actions in Banner -->
+                <div class="flex items-center gap-2 shrink-0 self-end md:self-center">
+                  <button (click)="discardCurrentJob()"
+                          class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold rounded-xl shadow transition-colors">
+                    <span>{{ 'terminal.discard_lead' | translate }}</span>
+                    <kbd class="kbd-shortcut bg-black/40 px-1 rounded text-[10px]">D</kbd>
+                  </button>
+                  <button (click)="regenerateProposal()"
+                          class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/[0.08] hover:bg-white/[0.15] text-white text-xs font-semibold rounded-xl border border-white/[0.1] transition-colors">
+                    <span>{{ 'terminal.force_ai' | translate }}</span>
+                    <kbd class="kbd-shortcut bg-black/40 px-1 rounded text-[10px]">G</kbd>
+                  </button>
+                </div>
+              </div>
+            }
+
+            <!-- 3. AUDITORÍA DECISIONAL DEL ALGORITMO & SCORECARD CUADRANTE (Dentro del mismo div) -->
+            <button type="button"
+                    (click)="showAuditGrid.set(!showAuditGrid())"
+                    [attr.aria-expanded]="showAuditGrid()"
+                    class="w-full flex items-center justify-between border-b border-border-subtle/50 pb-2 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 rounded">
               <div class="flex items-center gap-2">
                 <svg lucideScale class="w-4 h-4 text-cyan-400"></svg>
-                <h2 class="text-xs font-bold uppercase tracking-wider text-content-primary font-headline">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-content-primary font-headline group-hover:text-cyan-300 transition-colors">
                   {{ 'terminal.decision_audit_title' | translate }} (Fit Score {{ current.fitScore }}/100)
                 </h2>
               </div>
-              @if (current.isCapped) {
-                <span class="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 inline-flex items-center gap-1.5">
-                  <svg lucideShieldAlert class="w-3.5 h-3.5"></svg>
-                  <span>{{ 'terminal.safety_activated' | translate }}</span>
+              <div class="flex items-center gap-2">
+                @if (current.isCapped) {
+                  <span class="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 inline-flex items-center gap-1.5">
+                    <svg lucideShieldAlert class="w-3.5 h-3.5"></svg>
+                    <span>{{ 'terminal.safety_activated' | translate }}</span>
+                  </span>
+                } @else {
+                  <span class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-semibold inline-flex items-center gap-1.5">
+                    <svg lucideCircleCheck class="w-3.5 h-3.5"></svg>
+                    <span>{{ 'terminal.unrestricted_score' | translate }}</span>
+                  </span>
+                }
+                <span class="w-7 h-7 rounded-full bg-white/[0.04] border border-white/[0.1] group-hover:border-cyan-400/40 group-hover:bg-cyan-500/10 flex items-center justify-center shrink-0 transition-colors">
+                  <svg class="w-3.5 h-3.5 text-content-muted group-hover:text-cyan-300 transition-transform duration-200" [class.rotate-180]="showAuditGrid()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                  </svg>
                 </span>
-              } @else {
-                <span class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-semibold inline-flex items-center gap-1.5">
-                  <svg lucideCircleCheck class="w-3.5 h-3.5"></svg>
-                  <span>{{ 'terminal.unrestricted_score' | translate }}</span>
-                </span>
-              }
-            </div>
+              </div>
+            </button>
 
+            @if (showAuditGrid()) {
             <!-- 4-Column Metric Cards Cluster (Matching User Screenshot) -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <!-- 1. SKILLS (40%) -->
@@ -641,29 +655,40 @@
                 </p>
               </div>
             </div>
+            }
 
-            <!-- DRIVERS & DRAGS CLUSTERS (Matching User Screenshot 1) -->
+            <!-- DRIVERS & DRAGS CLUSTERS (Acordeones independientes) -->
             <div class="space-y-4 pt-2">
               <!-- Ventajas Competitivas (Drivers) -->
               <div class="p-5 rounded-2xl bg-[#0f131d] border border-border-subtle/80 space-y-3.5 shadow-sm">
                 <!-- Header Bar -->
-                <div class="flex items-center justify-between">
+                <button type="button"
+                        (click)="showDriversSection.set(!showDriversSection())"
+                        [attr.aria-expanded]="showDriversSection()"
+                        class="w-full flex items-center justify-between text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 rounded">
                   <div class="flex items-center gap-2">
                     <span class="w-5 h-5 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shadow-[0_0_8px_rgba(78,222,163,0.3)]">
                       <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
                       </svg>
                     </span>
-                    <h3 class="text-xs md:text-sm font-bold text-white tracking-wide font-headline">
+                    <h3 class="text-xs md:text-sm font-bold text-white tracking-wide font-headline group-hover:text-emerald-300 transition-colors">
                       {{ 'terminal.drivers_title' | translate }}
                     </h3>
                   </div>
-                  <!-- Pill Badge: e.g. 4 IDENTIFICADOS -->
-                  <span class="font-mono text-[10px] md:text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-0.5 rounded tracking-wider">
-                    {{ current.drivers?.length || 0 }} {{ 'terminal.drivers_identified' | translate }}
-                  </span>
-                </div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono text-[10px] md:text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-0.5 rounded tracking-wider">
+                      {{ current.drivers?.length || 0 }} {{ 'terminal.drivers_identified' | translate }}
+                    </span>
+                    <span class="w-7 h-7 rounded-full bg-white/[0.04] border border-white/[0.1] group-hover:border-emerald-400/40 group-hover:bg-emerald-500/10 flex items-center justify-center shrink-0 transition-colors">
+                      <svg class="w-3.5 h-3.5 text-content-muted group-hover:text-emerald-300 transition-transform duration-200" [class.rotate-180]="showDriversSection()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                      </svg>
+                    </span>
+                  </div>
+                </button>
 
+                @if (showDriversSection()) {
                 <!-- Card List -->
                 <div class="space-y-2.5">
                   @for (driver of current.drivers; track driver) {
@@ -692,27 +717,38 @@
                     </div>
                   }
                 </div>
+                }
               </div>
 
               <!-- Factores de Fricción (Drags) -->
               <div class="p-5 rounded-2xl bg-[#0f131d] border border-border-subtle/80 space-y-3.5 shadow-sm">
                 <!-- Header Bar -->
-                <div class="flex items-center justify-between">
+                <button type="button"
+                        (click)="showDragsSection.set(!showDragsSection())"
+                        [attr.aria-expanded]="showDragsSection()"
+                        class="w-full flex items-center justify-between text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60 rounded">
                   <div class="flex items-center gap-2">
                     <span class="w-5 h-5 rounded-full bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.3)]">
                       <svg lucideTriangleAlert class="w-3.5 h-3.5 text-rose-400"></svg>
                     </span>
-                    <h3 class="text-xs md:text-sm font-bold text-white tracking-wide font-headline">
+                    <h3 class="text-xs md:text-sm font-bold text-white tracking-wide font-headline group-hover:text-rose-300 transition-colors">
                       {{ 'terminal.drags_title' | translate }}
                     </h3>
                   </div>
-                  <!-- Pill Badge: e.g. 2 DETECTADOS o 0 DETECTADOS -->
-                  <span class="font-mono text-[10px] md:text-xs font-bold px-2.5 py-0.5 rounded tracking-wider"
-                        [ngClass]="(current.drags?.length || 0) > 0 ? 'text-rose-400 bg-rose-500/10 border border-rose-500/25' : 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/25'">
-                    {{ current.drags?.length || 0 }} {{ 'terminal.drags_detected' | translate }}
-                  </span>
-                </div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono text-[10px] md:text-xs font-bold px-2.5 py-0.5 rounded tracking-wider"
+                          [ngClass]="(current.drags?.length || 0) > 0 ? 'text-rose-400 bg-rose-500/10 border border-rose-500/25' : 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/25'">
+                      {{ current.drags?.length || 0 }} {{ 'terminal.drags_detected' | translate }}
+                    </span>
+                    <span class="w-7 h-7 rounded-full bg-white/[0.04] border border-white/[0.1] group-hover:border-rose-400/40 group-hover:bg-rose-500/10 flex items-center justify-center shrink-0 transition-colors">
+                      <svg class="w-3.5 h-3.5 text-content-muted group-hover:text-rose-300 transition-transform duration-200" [class.rotate-180]="showDragsSection()" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                      </svg>
+                    </span>
+                  </div>
+                </button>
 
+                @if (showDragsSection()) {
                 <!-- Card List -->
                 <div class="space-y-2.5">
                   @for (drag of current.drags; track drag) {
@@ -742,404 +778,303 @@
                     </div>
                   }
                 </div>
+                }
               </div>
             </div>
           </div>
+          }
+          </div>
 
-          <!-- 4. THE 35-WORD HERO DISPATCH BOX (PROPOSAL WORKSPACE) -->
-          @if (current.coverLetter) {
-            <div id="proposal-workspace-section" class="p-6 rounded-2xl bg-[#0f131d] border-2 border-cyan-400/40 shadow-2xl space-y-5 relative overflow-hidden">
-              <!-- Top Gradient Accent Bar -->
-              <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-cyan-400 via-indigo-500 to-emerald-400"></div>
-
-              <!-- Header Row -->
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                  <span class="text-xs font-extrabold uppercase tracking-widest text-white font-headline">
-                    {{ 'terminal.proposal_optimized' | translate }}
-                  </span>
-                  <span class="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border transition-all"
-                        [ngClass]="getWordCount(current.coverLetter) >= 30 && getWordCount(current.coverLetter) <= 35 
-                          ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30' 
-                          : 'text-amber-300 bg-amber-500/15 border-amber-500/30'">
-                    {{ getWordCount(current.coverLetter) }} Palabras (Meta: 30-35) · 0 Guiones Largos
-                  </span>
+          <!-- 4. BARRA COMPACTA DE DOCUMENTOS DEL LEAD (Abre Visor Full-Screen estilo Google Drive) -->
+          <div class="p-4 sm:p-5 rounded-2xl bg-[#0f131d] border border-white/[0.08] shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+                  <svg lucideLayers class="w-4 h-4"></svg>
                 </div>
-                <span class="text-xs text-content-muted font-mono">
-                  Para: <strong class="text-white">{{ current.contactNameFound }}</strong>
-                </span>
-              </div>
-
-              <!-- The Letter Content (High-Legibility Container) -->
-              <div class="p-5 rounded-xl bg-[#080b13] text-[15px] leading-relaxed text-slate-100 font-medium border border-white/[0.08] shadow-inner select-all">
-                {{ current.coverLetter }}
-              </div>
-
-              <!-- Action Buttons (Executive Zero-Friction Toolbar) -->
-              <div class="flex flex-wrap items-center gap-3 pt-1">
-                <!-- Primary CTA: Copy to Clipboard (C) -->
-                <button (click)="copyLetter(current)"
-                        class="flex-1 py-3 px-6 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg min-w-[210px]"
-                        [ngClass]="copied() 
-                          ? 'bg-emerald-500 text-white shadow-emerald-500/30' 
-                          : 'bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white shadow-cyan-500/25 hover:shadow-cyan-500/40 hover:scale-[1.01] active:scale-[0.99]'">
-                  @if (copied()) {
-                    <svg lucideCheck class="w-4 h-4"></svg>
-                    <span>{{ 'terminal.copied' | translate }}</span>
-                  } @else {
-                    <svg lucideCopy class="w-4 h-4"></svg>
-                    <span>{{ 'terminal.copy_letter' | translate }}</span>
-                    <kbd class="kbd-shortcut bg-black/30 px-1 py-0.2 rounded text-[10px] ml-1">C</kbd>
-                  }
-                </button>
-
-                <!-- Regenerate Button with IA (G) -->
-                <button (click)="regenerateProposal()"
-                        [disabled]="isRegenerating()"
-                        class="py-3 px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] text-white font-bold text-xs flex items-center gap-1.5 border border-white/[0.1] transition-all disabled:opacity-50">
-                  @if (isRegenerating()) {
-                    <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
-                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                    </svg>
-                    <span>{{ 'terminal.synthesizing' | translate }}</span>
-                  } @else {
-                    <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
-                    <span>{{ 'terminal.regenerate' | translate }}</span>
-                    <kbd class="kbd-shortcut bg-white/10 px-1 py-0.2 rounded text-[10px] ml-0.5">G</kbd>
-                  }
-                </button>
-
-                <!-- Download Executive PDF via Gotenberg -->
-                <button (click)="downloadPdf(current)"
-                        [disabled]="isDownloadingPdf()"
-                        class="py-3 px-4 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white font-bold text-xs flex items-center gap-1.5 border border-indigo-500/30 hover:border-indigo-500/60 transition-all disabled:opacity-50 shadow-md">
-                  @if (isDownloadingPdf()) {
-                    <svg class="w-4 h-4 animate-spin text-indigo-400" fill="none" viewBox="0 0 24 24">
-                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                    </svg>
-                    <span>{{ 'terminal.generating_pdf' | translate }}</span>
-                  } @else {
-                    <svg lucideFileDown class="w-4 h-4 text-indigo-400"></svg>
-                    <span>{{ 'terminal.download_pdf' | translate }}</span>
-                  }
-                </button>
-
-                <!-- Toggle Technical Proposal -->
-                <button (click)="toggleTechnicalProposal()"
-                        class="py-3 px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] text-content-primary font-bold text-xs flex items-center gap-1.5 border border-white/[0.1] transition-all">
-                  <svg lucideLayers class="w-4 h-4 text-content-muted"></svg>
-                  <span>{{ showTechnicalProposal() ? ('terminal.hide_proposal' | translate) : ('terminal.view_proposal' | translate) }}</span>
-                </button>
-
-                <!-- Apply Direct Link (Upwork or LinkedIn/ATS) -->
-                <a [href]="current.directApplyUrl || current.applyLink" target="_blank"
-                   class="py-3 px-5 rounded-xl font-bold text-xs flex items-center gap-1.5 border transition-all"
-                   [ngClass]="current.platform === 'LINKEDIN'
-                     ? 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30'
-                     : 'bg-white/[0.05] hover:bg-white/[0.09] text-white border-white/[0.1]'"
-                   [title]="current.platform === 'LINKEDIN' ? 'Abrir vacante en LinkedIn / ATS directo' : 'Abrir vacante en Upwork'">
-                  <svg lucideExternalLink class="w-4 h-4" [ngClass]="current.platform === 'LINKEDIN' ? 'text-sky-400' : 'text-cyan-400'"></svg>
-                  <span>{{ current.platform === 'LINKEDIN' ? 'Aplicar en ATS / LinkedIn' : ('terminal.open_upwork' | translate) }}</span>
-                </a>
-
-                <!-- Discard Quick Action (D) -->
-                <button (click)="discardCurrentJob()"
-                        class="py-3 px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white font-bold text-xs flex items-center gap-1.5 border border-rose-500/20 transition-all"
-                        title="Descartar este lead">
-                  <span>{{ 'terminal.discard' | translate }}</span>
-                  <kbd class="kbd-shortcut bg-black/40 px-1 py-0.2 rounded text-[10px]">D</kbd>
-                </button>
-              </div>
-
-              <!-- Telemetry & Guarantee Strip (Stitch) -->
-              <div class="flex flex-wrap items-center justify-between text-[11px] text-content-muted pt-3 border-t border-white/[0.06] font-mono">
-                <span class="flex items-center gap-1.5">
-                  <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-                  <span>{{ 'terminal.estimated_cost' | translate }} <strong class="text-white">~0.0024 Gemini Tokens</strong></span>
-                </span>
-                <span class="flex items-center gap-1.5">
-                  <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-                  <span>{{ 'terminal.synthesis_time' | translate }} <strong class="text-white">~1.2s</strong></span>
-                </span>
-                <span class="flex items-center gap-1.5 text-emerald-400">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  <span>{{ 'terminal.waste_protection' | translate }}</span>
-                </span>
-              </div>
-
-              <!-- Inline Success Toast Banner -->
-              @if (successBanner()) {
-                <div class="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2 animate-fadeIn font-mono">
-                  <svg lucideCheck class="w-4 h-4 text-emerald-400"></svg>
-                  <span>{{ successBanner() }}</span>
+                <div>
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-white font-headline">
+                    Documentos del Lead
+                  </h3>
+                  <p class="text-[11px] text-content-muted">
+                    Abre cualquier entregable en vista completa estilo Google Drive y genera con IA por documento
+                  </p>
                 </div>
-              }
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" (click)="openDocumentStudio('technical')"
+                        class="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-slate-200 hover:text-white border border-white/[0.1] text-xs font-semibold transition-colors cursor-pointer">
+                  Propuesta Técnica
+                </button>
+                <button type="button" (click)="openDocumentStudio('ats_cv')"
+                        class="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-colors cursor-pointer">
+                  CV Adaptado (ATS)
+                </button>
+                <button type="button" (click)="openDocumentStudio('ats_letter')"
+                        class="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-colors cursor-pointer">
+                  Carta Gemela (ATS)
+                </button>
+                <button type="button" (click)="openDocumentStudio('roadmap')"
+                        class="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-xs font-semibold transition-colors cursor-pointer">
+                  Roadmap
+                </button>
+              </div>
             </div>
 
-            <!-- 5. PAQUETE DE CANDIDATURA ATS (PARIDAD PUBLICATIONS) -->
-            <div class="p-6 rounded-2xl bg-[#0f131d] border border-cyan-500/30 shadow-xl space-y-4 animate-fadeIn relative overflow-hidden">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
-                <div class="flex items-center gap-2.5">
-                  <div class="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
-                    <svg lucideFileDown class="w-4 h-4"></svg>
-                  </div>
-                  <div>
-                    <h3 class="text-sm font-bold text-white font-headline">
-                      Paquete de Candidatura ATS (Publications Parity)
-                    </h3>
-                    <p class="text-[11px] text-content-muted">
-                      CV Adaptado a la Vacante (PDF) + Carta de Presentación Gemela
-                    </p>
-                  </div>
+            @if (successBanner()) {
+              <div class="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2 animate-fadeIn font-mono">
+                <svg lucideCheck class="w-4 h-4 text-emerald-400"></svg>
+                <span>{{ successBanner() }}</span>
+              </div>
+            }
+          </div>
+
+          <!-- FULL-SCREEN GOOGLE DRIVE DOCUMENT STUDIO OVERLAY -->
+          @if (isDocumentStudioOpen()) {
+            <div class="fixed inset-0 z-50 bg-[#080b13]/95 backdrop-blur-md flex flex-col animate-fadeIn">
+              <div class="h-14 px-4 sm:px-6 border-b border-white/[0.08] bg-[#0d131f] flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                  <button type="button" (click)="closeDocumentStudio()"
+                          class="px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-white text-xs font-semibold border border-white/[0.1] transition-colors cursor-pointer shrink-0">
+                    ← Volver
+                  </button>
+                  <span class="text-xs font-bold text-white truncate font-headline">
+                    {{ current.jobTitle }}
+                  </span>
                 </div>
 
-                <!-- Language & Action Controls -->
-                <div class="flex items-center gap-2">
-                  <div class="inline-flex rounded-lg bg-[#171b26] p-0.5 border border-white/[0.08] text-xs font-mono">
-                    <button type="button"
-                            (click)="setTailoredLang('en')"
-                            [ngClass]="tailoredApplicationLang() === 'en' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
-                            class="px-2.5 py-1 rounded-md transition-colors cursor-pointer">
-                      EN
-                    </button>
-                    <button type="button"
-                            (click)="setTailoredLang('es')"
-                            [ngClass]="tailoredApplicationLang() === 'es' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
-                            class="px-2.5 py-1 rounded-md transition-colors cursor-pointer">
-                      ES
-                    </button>
-                  </div>
+                <div class="flex items-center gap-1 bg-[#171b26] p-1 rounded-xl border border-white/[0.08] overflow-x-auto">
+                  <button type="button" (click)="activeDocumentTab.set('job_description')"
+                          [ngClass]="activeDocumentTab() === 'job_description' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                          class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
+                    Vacante
+                  </button>
+                  <button type="button" (click)="activeDocumentTab.set('technical')"
+                          [ngClass]="activeDocumentTab() === 'technical' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                          class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
+                    Propuesta Técnica
+                  </button>
+                  <button type="button" (click)="activeDocumentTab.set('ats_cv')"
+                          [ngClass]="activeDocumentTab() === 'ats_cv' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                          class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
+                    CV Adaptado (ATS)
+                  </button>
+                  <button type="button" (click)="activeDocumentTab.set('ats_letter')"
+                          [ngClass]="activeDocumentTab() === 'ats_letter' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                          class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
+                    Carta Gemela (ATS)
+                  </button>
+                  <button type="button" (click)="activeDocumentTab.set('roadmap')"
+                          [ngClass]="activeDocumentTab() === 'roadmap' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                          class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
+                    Roadmap
+                  </button>
+                </div>
 
-                  <button (click)="tailorApplication(current)"
-                          [disabled]="isTailoringApplication()"
-                          class="py-2 px-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-cyan-500/20 transition-all disabled:opacity-50 cursor-pointer">
-                    @if (isTailoringApplication()) {
-                      <svg class="w-3.5 h-3.5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                      </svg>
-                      <span>Adaptando con IA...</span>
-                    } @else {
-                      <svg lucideSparkles class="w-3.5 h-3.5"></svg>
-                      <span>Adaptar CV y Carta ATS</span>
-                    }
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="inline-flex rounded-lg bg-[#171b26] p-0.5 border border-white/[0.08] text-xs font-mono">
+                    <button type="button" (click)="setTailoredLang('en')"
+                            [ngClass]="tailoredApplicationLang() === 'en' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                            class="px-2 py-1 rounded-md cursor-pointer">EN</button>
+                    <button type="button" (click)="setTailoredLang('es')"
+                            [ngClass]="tailoredApplicationLang() === 'es' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
+                            class="px-2 py-1 rounded-md cursor-pointer">ES</button>
+                  </div>
+                  <button type="button" (click)="closeDocumentStudio()"
+                          aria-label="Cerrar visor de documentos"
+                          class="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-rose-500/20 text-content-muted hover:text-rose-300 border border-white/[0.1] flex items-center justify-center text-xs cursor-pointer">
+                    ✕
                   </button>
                 </div>
               </div>
 
-              <!-- PDF Download Toolbar & Content (When Available) -->
-              @if (current.tailoredCoverLetter) {
-                <!-- Download Buttons -->
-                <div class="flex flex-wrap items-center gap-2.5 pt-1">
-                  <button (click)="downloadCvPdf(current)"
-                          [disabled]="isDownloadingCv()"
-                          class="py-2.5 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-sm">
-                    @if (isDownloadingCv()) {
-                      <svg class="w-4 h-4 animate-spin text-emerald-400" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                      </svg>
-                      <span>Generando PDF...</span>
-                    } @else {
-                      <svg lucideFileDown class="w-4 h-4 text-emerald-400"></svg>
-                      <span>Descargar CV Tailored (PDF)</span>
-                    }
-                  </button>
-
-                  <button (click)="downloadCoverLetterPdf(current)"
-                          [disabled]="isDownloadingCoverLetter()"
-                          class="py-2.5 px-4 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 hover:text-indigo-200 border border-indigo-500/30 font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-sm">
-                    @if (isDownloadingCoverLetter()) {
-                      <svg class="w-4 h-4 animate-spin text-indigo-400" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                      </svg>
-                      <span>Generando PDF...</span>
-                    } @else {
-                      <svg lucideFileDown class="w-4 h-4 text-indigo-400"></svg>
-                      <span>Descargar Cover Letter (PDF)</span>
-                    }
-                  </button>
-
-                  <button (click)="previewPdf(current, 'cv')"
-                          [disabled]="isLoadingPdfPreview()"
-                          class="py-2.5 px-3.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer">
-                    <span>Previsualizar CV PDF</span>
-                  </button>
-
-                  <button (click)="previewPdf(current, 'cover_letter')"
-                          [disabled]="isLoadingPdfPreview()"
-                          class="py-2.5 px-3.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer">
-                    <span>Previsualizar Carta PDF</span>
-                  </button>
-
-                  <button (click)="copyTailoredCoverLetter(current.tailoredCoverLetter)"
-                          class="py-2.5 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-white border border-white/[0.1] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer">
-                    @if (copiedTailoredLetter()) {
-                      <svg lucideCheck class="w-4 h-4 text-emerald-400"></svg>
-                      <span>Copiada</span>
-                    } @else {
-                      <svg lucideCopy class="w-4 h-4 text-cyan-400"></svg>
-                      <span>Copiar Texto Carta</span>
-                    }
-                  </button>
-                </div>
-
-                @if (pdfPreviewDocType()) {
-                  <div class="rounded-xl bg-[#080b13] border border-cyan-500/30 overflow-hidden shadow-lg">
-                    <div class="flex items-center justify-between px-3.5 py-2 bg-[#0f131d] border-b border-white/[0.06] text-xs">
-                      <div class="flex items-center gap-2">
-                        <span class="font-bold text-cyan-300">
-                          Previsualizador PDF: {{ pdfPreviewDocType() === 'cv' ? 'CV ATS' : 'Cover Letter ATS' }}
+              <div class="flex-1 overflow-y-auto p-6 sm:p-10">
+                <div class="max-w-4xl mx-auto space-y-6">
+                  @if (activeDocumentTab() === 'job_description') {
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <span class="text-[10px] font-mono uppercase tracking-widest text-cyan-400 font-bold">
+                          {{ current.platform === 'LINKEDIN' ? 'Descripción Completa de LinkedIn' : 'Descripción Completa de la Vacante (Upwork)' }}
                         </span>
-                        <button (click)="previewPdf(current, 'cv')"
-                                [class.bg-cyan-500]="pdfPreviewDocType() === 'cv'"
-                                [class.text-slate-950]="pdfPreviewDocType() === 'cv'"
-                                class="px-2 py-0.5 rounded text-[10px] font-bold border border-white/10 transition-colors cursor-pointer">
-                          CV
+                        <h2 class="text-base sm:text-lg font-bold text-white font-headline mt-0.5">
+                          {{ current.jobTitle }}
+                        </h2>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+                        @if (current.budget) {
+                          <span class="px-2.5 py-1 rounded-lg bg-[#171b26] border border-white/[0.08] text-emerald-300">
+                            {{ current.budget }}
+                          </span>
+                        }
+                        @if (current.clientCountry) {
+                          <span class="px-2.5 py-1 rounded-lg bg-[#171b26] border border-white/[0.08] text-content-secondary">
+                            {{ current.clientCountry }}
+                          </span>
+                        }
+                        @if (current.proposalsAlreadyIn != null) {
+                          <span class="px-2.5 py-1 rounded-lg bg-[#171b26] border border-white/[0.08] text-cyan-300">
+                            {{ current.proposalsAlreadyIn }} prop.
+                          </span>
+                        }
+                      </div>
+                    </div>
+                    <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-text">
+                      {{ current.jobDescription || 'No hay descripción registrada para esta vacante.' }}
+                    </div>
+                  } @else if (activeDocumentTab() === 'technical') {
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <h2 class="text-sm font-bold uppercase tracking-wider text-white font-headline">
+                        Propuesta Estratégica Completa & Hitos 90 Días
+                      </h2>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" (click)="regenerateProposal()" [disabled]="isRegenerating()"
+                                class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                          @if (isRegenerating()) {
+                            <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                            </svg>
+                            <span>Generando con IA...</span>
+                          } @else {
+                            <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
+                            <span>{{ current.technicalProposal ? 'Regenerar con IA' : 'Generar con IA' }}</span>
+                          }
                         </button>
-                        <button (click)="previewPdf(current, 'cover_letter')"
-                                [class.bg-indigo-500]="pdfPreviewDocType() === 'cover_letter'"
-                                [class.text-white]="pdfPreviewDocType() === 'cover_letter'"
-                                class="px-2 py-0.5 rounded text-[10px] font-bold border border-white/10 transition-colors cursor-pointer">
-                          Carta
+                        <button type="button" (click)="previewPdf(current, 'technical')" [disabled]="isLoadingPdfPreview()"
+                                class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
+                          Previsualizar PDF
+                        </button>
+                        <button type="button" (click)="downloadPdf(current)" [disabled]="isDownloadingPdf()"
+                                class="px-4 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                          <svg lucideFileDown class="w-4 h-4"></svg>
+                          <span>{{ isDownloadingPdf() ? ('terminal.generating_pdf' | translate) : ('terminal.download_pdf' | translate) }}</span>
                         </button>
                       </div>
-                      <button (click)="closePdfPreview()"
-                              class="text-slate-400 hover:text-white text-[11px] font-bold px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 cursor-pointer">
-                        Cerrar ✕
-                      </button>
                     </div>
-                    @if (isLoadingPdfPreview()) {
-                      <div class="h-[460px] flex items-center justify-center text-xs text-cyan-300 gap-2">
-                        <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                        </svg>
-                        <span>Renderizando PDF vectorial...</span>
+                    @if (isLoadingPdfPreview() && pdfPreviewDocType() === 'technical') {
+                      <div class="h-80 rounded-2xl border border-white/[0.08] bg-[#0f131d] flex items-center justify-center text-xs font-mono text-cyan-300">
+                        Renderizando PDF vectorial...
                       </div>
-                    } @else if (pdfPreviewUrl()) {
-                      <iframe [src]="pdfPreviewUrl()"
-                              title="PDF Preview"
-                              class="w-full h-[540px] bg-white border-0"></iframe>
+                    } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'technical') {
+                      <iframe [src]="pdfPreviewUrl()" title="Propuesta Técnica PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
                     }
-                  </div>
-                }
-
-                <!-- Tailored Cover Letter Paragraphs Container -->
-                <div class="p-4 rounded-xl bg-[#080b13] border border-white/[0.08] text-xs text-slate-200 leading-relaxed space-y-2.5 font-sans select-all">
-                  <div class="flex items-center justify-between text-[10px] font-mono font-bold text-cyan-400 uppercase tracking-wider pb-1 border-b border-white/[0.04]">
-                    <span>Carta de Presentación Gemela ({{ current.detectedCompany || current.companyName || 'Empresa' }})</span>
-                    <span>Formato ATS</span>
-                  </div>
-                  <div class="whitespace-pre-wrap">{{ current.tailoredCoverLetter }}</div>
-                </div>
-
-                <!-- Changes Made Pills -->
-                @if (current.tailoredChanges && current.tailoredChanges.length > 0) {
-                  <div class="space-y-1.5 pt-1">
-                    <span class="text-[10px] font-mono font-bold text-content-muted uppercase tracking-wider">
-                      Cambios Realizados en el CV:
-                    </span>
-                    <div class="flex flex-wrap gap-1.5">
-                      @for (change of current.tailoredChanges; track change) {
-                        <span class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                          ✓ {{ change }}
-                        </span>
-                      }
+                    <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
+                      {{ current.technicalProposal || 'Aún no hay propuesta técnica generada para este lead. Pulsa "Generar con IA".' }}
                     </div>
-                  </div>
-                }
-
-                <!-- Interview Preparation Questions -->
-                @if (current.tailoredQuestions && current.tailoredQuestions.length > 0) {
-                  <div class="space-y-1.5 pt-1">
-                    <span class="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-wider">
-                      Preguntas Probables de Entrevista Técnica:
-                    </span>
-                    <div class="space-y-1">
-                      @for (q of current.tailoredQuestions; track q; let idx = $index) {
-                        <div class="p-2 rounded-lg bg-[#141824] border border-white/[0.04] text-[11px] text-slate-300 flex items-start gap-2">
-                          <span class="font-mono text-amber-400 font-bold shrink-0">Q{{ idx + 1 }}:</span>
-                          <span>{{ q }}</span>
+                  } @else if (activeDocumentTab() === 'ats_cv') {
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <h2 class="text-sm font-bold uppercase tracking-wider text-white font-headline">
+                        CV Adaptado a la Vacante (ATS)
+                      </h2>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" (click)="tailorApplication(current)" [disabled]="isTailoringApplication()"
+                                class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                          <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
+                          <span>{{ isTailoringApplication() ? 'Generando con IA...' : (current.tailoredCoverLetter ? 'Regenerar con IA' : 'Generar con IA') }}</span>
+                        </button>
+                        @if (current.tailoredCoverLetter) {
+                          <button type="button" (click)="previewPdf(current, 'cv')" [disabled]="isLoadingPdfPreview()"
+                                  class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold cursor-pointer">
+                            Previsualizar PDF
+                          </button>
+                          <button type="button" (click)="downloadCvPdf(current)" [disabled]="isDownloadingCv()"
+                                  class="px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
+                            {{ isDownloadingCv() ? 'Generando PDF...' : 'Descargar CV PDF' }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                    @if (current.tailoredCoverLetter) {
+                      @if (current.tailoredChanges && current.tailoredChanges.length > 0) {
+                        <div class="flex flex-wrap gap-1.5">
+                          @for (change of current.tailoredChanges; track change) {
+                            <span class="px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] text-content-secondary">✓ {{ change }}</span>
+                          }
                         </div>
                       }
+                      @if (isLoadingPdfPreview()) {
+                        <div class="h-80 rounded-2xl border border-white/[0.08] bg-[#0f131d] flex items-center justify-center text-xs font-mono text-cyan-300">
+                          Renderizando PDF vectorial...
+                        </div>
+                      } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'cv') {
+                        <iframe [src]="pdfPreviewUrl()" title="CV PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                      } @else {
+                        <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-xs text-content-muted text-center">
+                          Pulsa <strong>"Previsualizar PDF"</strong> para inspeccionar el CV generado en esta vista limpia.
+                        </div>
+                      }
+                    } @else {
+                      <div class="p-10 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-xs text-content-muted text-center">
+                        Pulsa <strong>"Generar con IA"</strong> para generar tu CV adaptado a esta vacante.
+                      </div>
+                    }
+                  } @else if (activeDocumentTab() === 'ats_letter') {
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <h2 class="text-sm font-bold uppercase tracking-wider text-white font-headline">
+                        Carta de Presentación Gemela (ATS)
+                      </h2>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" (click)="tailorApplication(current)" [disabled]="isTailoringApplication()"
+                                class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                          <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
+                          <span>{{ isTailoringApplication() ? 'Generando con IA...' : (current.tailoredCoverLetter ? 'Regenerar con IA' : 'Generar con IA') }}</span>
+                        </button>
+                        @if (current.tailoredCoverLetter) {
+                          <button type="button" (click)="copyTailoredCoverLetter(current.tailoredCoverLetter)"
+                                  class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white border border-white/[0.1] text-xs font-bold cursor-pointer">
+                            {{ copiedTailoredLetter() ? 'Copiada ✓' : 'Copiar Carta Gemela' }}
+                          </button>
+                          <button type="button" (click)="previewPdf(current, 'cover_letter')" [disabled]="isLoadingPdfPreview()"
+                                  class="px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold cursor-pointer">
+                            Previsualizar PDF
+                          </button>
+                          <button type="button" (click)="downloadCoverLetterPdf(current)" [disabled]="isDownloadingCoverLetter()"
+                                  class="px-4 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
+                            {{ isDownloadingCoverLetter() ? 'Generando PDF...' : 'Descargar Carta PDF' }}
+                          </button>
+                        }
+                      </div>
                     </div>
-                  </div>
-                }
-              } @else {
-                <!-- Empty helper prompt -->
-                <div class="p-4 rounded-xl bg-[#080b13]/60 border border-white/[0.04] text-xs text-content-muted flex items-center justify-between">
-                  <span>Pulsa <strong>"Adaptar CV y Carta ATS"</strong> para generar los dos PDFs listos para postular (CV y Cover Letter) empalmados con esta vacante.</span>
-                </div>
-              }
-            </div>
-          } @else {
-            <!-- On-Demand Synthesis Box with One-Click Generate -->
-            <div class="p-8 rounded-2xl bg-[#0f131d] border border-cyan-400/30 shadow-xl text-center space-y-3.5 relative overflow-hidden animate-fadeIn">
-              <div class="absolute -top-10 left-1/2 -translate-x-1/2 w-48 h-20 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none"></div>
-              <div class="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-400/30 flex items-center justify-center mx-auto text-cyan-400 mb-2 shadow-inner">
-                <svg lucideZap class="w-6 h-6"></svg>
-              </div>
-              <h3 class="text-sm font-bold text-white tracking-wide font-headline">{{ 'terminal.ondemand_title' | translate }}</h3>
-              <p class="text-xs text-content-muted max-w-lg mx-auto leading-relaxed">
-                {{ 'terminal.ondemand_desc' | translate }}
-              </p>
-              <div class="flex items-center justify-center gap-3 pt-2">
-                <button (click)="regenerateProposal()"
-                        [disabled]="isRegenerating()"
-                        class="py-3 px-6 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs inline-flex items-center gap-2 transition-all shadow-lg hover:shadow-cyan-500/30 hover:scale-[1.02] active:scale-[0.98]">
-                  @if (isRegenerating()) {
-                    <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
-                    </svg>
-                    <span>{{ 'terminal.generating_with_gemini' | translate }}</span>
-                  } @else {
-                    <svg lucideSparkles class="w-4 h-4"></svg>
-                    <span>{{ 'terminal.generate_proposal' | translate }}</span>
-                    <kbd class="kbd-shortcut bg-white/20 px-1 py-0.2 rounded text-[10px]">G</kbd>
+                    @if (current.tailoredCoverLetter) {
+                      <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
+                        {{ current.tailoredCoverLetter }}
+                      </div>
+                      @if (pdfPreviewUrl() && pdfPreviewDocType() === 'cover_letter') {
+                        <iframe [src]="pdfPreviewUrl()" title="Cover Letter PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                      }
+                    } @else {
+                      <div class="p-10 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-xs text-content-muted text-center">
+                        Pulsa <strong>"Generar con IA"</strong> para generar la Carta de Presentación Gemela.
+                      </div>
+                    }
+                  } @else if (activeDocumentTab() === 'roadmap') {
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <h2 class="text-sm font-bold uppercase tracking-wider text-white font-headline">
+                        Roadmap de Ejecución (Mermaid)
+                      </h2>
+                      <button type="button" (click)="regenerateProposal()" [disabled]="isRegenerating()"
+                              class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                        @if (isRegenerating()) {
+                          <svg class="w-4 h-4 animate-spin text-cyan-400" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path>
+                          </svg>
+                          <span>Generando con IA...</span>
+                        } @else {
+                          <svg lucideSparkles class="w-4 h-4 text-cyan-400"></svg>
+                          <span>{{ current.mermaidCode ? 'Regenerar con IA' : 'Generar con IA' }}</span>
+                        }
+                      </button>
+                    </div>
+                    <app-mermaid-viewer
+                      [code]="selectedJob()?.mermaidCode || 'flowchart TD\n  A[Auditoría de Requerimientos] --> B[Figma Tokens & Sistema de Diseño]\n  B --> C[Librería de Componentes Autolayout & Variantes]\n  C --> D[Zero-Friction Developer Handoff]'"
+                      [title]="'Roadmap de Ejecución · ' + (selectedJob()?.jobTitle || 'Walkthrough')">
+                    </app-mermaid-viewer>
                   }
-                </button>
-                <button (click)="discardCurrentJob()"
-                        class="py-3 px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 font-bold text-xs inline-flex items-center gap-1.5 border border-rose-500/25 transition-all">
-                  <span>{{ 'terminal.discard_lead' | translate }}</span>
-                  <kbd class="kbd-shortcut bg-black/40 px-1 py-0.2 rounded text-[10px]">D</kbd>
-                </button>
-              </div>
-            </div>
-          }
-
-          <!-- TECHNICAL PROPOSAL BODY VIEWER (4 SECTIONS) -->
-          @if (showTechnicalProposal() && current.technicalProposal) {
-            <div class="p-6 rounded-2xl bg-[#0f131d] border border-border-subtle/80 shadow-2xl space-y-4 animate-fadeIn">
-              <div class="flex items-center justify-between border-b border-border-subtle/60 pb-3">
-                <div class="flex items-center gap-2">
-                  <svg lucideLayers class="w-4 h-4 text-cyan-400"></svg>
-                  <h3 class="text-xs font-bold uppercase tracking-wider text-white font-headline">
-                    Propuesta Estratégica Completa & Hitos 90 Días
-                  </h3>
                 </div>
-                <button (click)="toggleTechnicalProposal()" class="text-xs text-content-muted hover:text-white font-semibold transition-colors">
-                  {{ 'terminal.hide_proposal' | translate }} ✕
-                </button>
-              </div>
-
-              <div class="p-5 rounded-xl bg-[#080b13] border border-white/[0.06] text-xs text-slate-200 leading-relaxed whitespace-pre-wrap font-sans max-h-[500px] overflow-y-auto select-all">
-                {{ current.technicalProposal }}
               </div>
             </div>
           }
-
-          <!-- Interactive Mermaid Roadmap Viewer -->
-          <div class="mt-4">
-            <app-mermaid-viewer
-              [code]="selectedJob()?.mermaidCode || 'flowchart TD\n  A[Auditoría de Requerimientos] --> B[Figma Tokens & Sistema de Diseño]\n  B --> C[Librería de Componentes Autolayout & Variantes]\n  C --> D[Zero-Friction Developer Handoff]'"
-              [title]="'Roadmap de Ejecución · ' + (selectedJob()?.jobTitle || 'Walkthrough')">
-            </app-mermaid-viewer>
-          </div>
         </div>
       } @else {
         <!-- Empty State -->

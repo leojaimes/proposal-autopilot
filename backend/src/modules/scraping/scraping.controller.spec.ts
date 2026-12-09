@@ -357,6 +357,50 @@ test('prioritizes active recent jobs over expired (>7d) or skipped jobs in getDa
   assert.equal(report[1].id, 'old-high');
 });
 
+test('does not emit "Vacante ultra fresca (<6h)" driver in getDailyReport when postedAt is 21 hours old', async () => {
+  const h21Ago = new Date(Date.now() - 21 * 3600 * 1000);
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    tenantContext: { getTenantId: () => 't-1' },
+    resolveActiveProfile: async () => null,
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: {
+        findMany: async () => [
+          {
+            id: 'job-21h',
+            title: 'Editorial Figma Designer',
+            description: 'Desc',
+            budgetType: 'NOT_SHOWN',
+            budgetFixed: null,
+            hourlyMin: null,
+            hourlyMax: null,
+            clientCountry: 'United States',
+            clientRating: 4.7,
+            clientTotalSpend: 73889,
+            proposalsCount: 56,
+            proposalsCountKnown: true,
+            isPaymentVerified: true,
+            paymentVerificationKnown: true,
+            jobUrl: 'https://www.upwork.com/jobs/~21h',
+            externalUpworkId: '~21h',
+            postedAt: h21Ago,
+            postedAtKnown: true,
+            createdAt: h21Ago,
+            status: 'NEEDS_REVIEW',
+            rawApifyPayload: {},
+            fitEvaluations: [{ overallScore: 60, fitTier: 'MEDIUM', strategicLane: 'CORE_AI_UX', normalizedRole: 'Designer', skillScore: 95, aiFeasibilityScore: 20, clientQualityScore: 100, recencyScore: 90, isCapped: false, capReason: null, detectedGaps: null, suggestedProofStory: null, status: 'NEEDS_REVIEW' }],
+            proposals: [],
+          },
+        ],
+      },
+    },
+  }) as ScrapingController;
+
+  const report = await controller.getDailyReport();
+  const titles = (report[0].drivers || []).map((d: any) => d.title);
+  assert.equal(titles.includes('Vacante ultra fresca (<6h)'), false);
+});
+
 test('refreshRecentTopCandidates refreshes eligible <=48h jobs without touching Proposals and handles detail + not-found + costUsd', async () => {
   const now = new Date();
   const h12Ago = new Date(now.getTime() - 12 * 3600_000);

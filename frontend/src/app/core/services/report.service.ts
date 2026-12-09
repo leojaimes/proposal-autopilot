@@ -391,15 +391,16 @@ export class ReportService {
     );
   }
 
-  public downloadTechnicalProposalPdf(jobId: string, jobTitle?: string) {
+  public fetchTechnicalProposalPdfBlob(jobId: string) {
     const personaName = this.pipeline.activeProfile()?.name || '';
     const url = personaName
       ? `${this.baseUrl}/jobs/${jobId}/technical-proposal-pdf?personaName=${encodeURIComponent(personaName)}`
       : `${this.baseUrl}/jobs/${jobId}/technical-proposal-pdf`;
+    return this.http.get(url, { responseType: 'blob' });
+  }
 
-    return this.http.get(url, {
-      responseType: 'blob',
-    }).pipe(
+  public downloadTechnicalProposalPdf(jobId: string, jobTitle?: string) {
+    return this.fetchTechnicalProposalPdfBlob(jobId).pipe(
       tap((blob) => {
         const blobUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -416,7 +417,7 @@ export class ReportService {
     );
   }
 
-  public tailorApplication(jobId: string, lang: 'en' | 'es' = 'en') {
+  public tailorApplication(jobId: string, lang: 'en' | 'es' = 'en', forceRefresh = false) {
     const personaName = this.pipeline.activeProfile()?.name || '';
     const url = personaName
       ? `${this.baseUrl}/jobs/${jobId}/tailor-application?personaName=${encodeURIComponent(personaName)}`
@@ -437,7 +438,7 @@ export class ReportService {
         dateFormatted?: string;
       };
       adaptedCv: any;
-    }>(url, { lang });
+    }>(url, { lang, forceRefresh });
   }
 
   private buildPdfDownloadName(
