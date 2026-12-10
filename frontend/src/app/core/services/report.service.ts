@@ -77,6 +77,7 @@ export class ReportService {
 
   private readonly _lastRefreshed = signal<Date>(new Date());
   public readonly lastRefreshed = this._lastRefreshed.asReadonly();
+  public readonly isUpworkImportModalOpen = signal<boolean>(false);
 
   // SSE Real-Time Progress Signals
   public readonly activeBatchId = signal<string | null>(null);

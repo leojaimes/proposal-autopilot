@@ -1,21 +1,24 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { LucideClock, LucideRefreshCw, LucideShield, LucideZap } from '@lucide/angular';
+import { LucideClock, LucidePlus, LucideRefreshCw, LucideShield, LucideZap } from '@lucide/angular';
 import { PipelineStateService } from '../../core/services/pipeline-state.service';
 import { ReportService } from '../../core/services/report.service';
 
 @Component({
   selector: 'app-command-capsule',
   standalone: true,
-  imports: [CommonModule, LucideClock, LucideZap, LucideShield, LucideRefreshCw],
+  imports: [CommonModule, LucideClock, LucidePlus, LucideZap, LucideShield, LucideRefreshCw],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="w-full flex justify-center px-4 py-2 select-none pointer-events-none">
       <div class="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-[#171b26]/95 backdrop-blur-md border border-cyan-400/35 shadow-[0_8px_28px_rgba(34,211,238,0.12)]">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-mono text-emerald-300">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span>{{ activePlatformLabel() }}</span>
-        </span>
+        <button type="button"
+                (click)="report.isUpworkImportModalOpen.set(true)"
+                title="Importar vacante de Upwork por link"
+                aria-label="Importar vacante de Upwork por link"
+                class="w-8 h-8 rounded-full bg-gradient-to-br from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 shadow-[0_4px_14px_rgba(52,211,153,0.38)] hover:shadow-[0_6px_18px_rgba(52,211,153,0.55)] active:scale-95 transition-all inline-flex items-center justify-center shrink-0 cursor-pointer">
+          <svg lucidePlus class="w-4 h-4 stroke-[2.75]"></svg>
+        </button>
         <button type="button"
                 (click)="triggerScrape()"
                 [disabled]="isBusy()"
@@ -43,10 +46,6 @@ import { ReportService } from '../../core/services/report.service';
         @if (report.isScrapingInProgress()) {
           <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-[10px] font-mono font-bold text-indigo-200 max-w-[260px] truncate">
             {{ report.progressPercentage() }}% · {{ report.progressMessage() }}
-          </span>
-        } @else {
-          <span class="px-2 py-0.5 rounded-full bg-[#0a0e18] border border-white/10 text-[10px] font-mono font-semibold text-cyan-300">
-            SSE Ready
           </span>
         }
         <button type="button"

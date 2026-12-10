@@ -1187,7 +1187,7 @@ export class DispatchTerminalComponent {
       });
   }
 
-  public isUpworkImportModalOpen = signal<boolean>(false);
+  public isUpworkImportModalOpen = this.report.isUpworkImportModalOpen;
   public upworkImportUrl = signal<string>('');
   public isImportingUpworkUrl = signal<boolean>(false);
   public upworkImportError = signal<string>('');
