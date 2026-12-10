@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ResolvedDocumentTemplate, resolveDocumentTemplate } from './document-studio/document-template';
 
 export interface GeneratePdfInput {
   jobTitle: string;
@@ -13,6 +14,7 @@ export interface GeneratePdfInput {
   proofStoryCompany?: string;
   proofStoryMetric?: string;
   profileHeadline?: string;
+  resolvedTemplate?: ResolvedDocumentTemplate;
 }
 
 @Injectable()
@@ -64,12 +66,25 @@ export class TechnicalProposalPdfService {
   /**
    * Builds the corporate executive HTML template tailored for Upwork attachments.
    */
-  private buildHtmlTemplate(input: GeneratePdfInput): string {
+  public buildHtmlTemplate(input: GeneratePdfInput): string {
     const formattedDate = new Date().toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
     });
+
+    const template = input.resolvedTemplate || resolveDocumentTemplate(null, null, 'technical_proposal');
+    const { brandKit, sections } = template;
+    const primaryColor = brandKit.primaryColor;
+    const accentColor = brandKit.accentColor;
+    const fontFamily = this.escapeHtml(brandKit.fontFamily);
+    const footerLeft = this.escapeHtml(brandKit.footerText || 'Proposal Autopilot Enterprise · Verified Proof of Work');
+    const secMap = new Map(sections.map((s) => [s.id, s]));
+    const showSummary = secMap.get('executive_summary')?.enabled !== false;
+    const showBody = secMap.get('technical_solution')?.enabled !== false;
+    const showRoadmap = secMap.get('roadmap_milestones')?.enabled !== false;
+    const summaryTitle = this.escapeHtml(secMap.get('executive_summary')?.title || 'Executive Summary & Strategic Orientation');
+    const roadmapTitle = this.escapeHtml(secMap.get('roadmap_milestones')?.title || 'System Architecture & Execution Milestones');
 
     const bodyHtml = this.markdownToHtml(input.technicalProposalBody);
 
@@ -125,7 +140,7 @@ export class TechnicalProposalPdfService {
     }
 
     body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: ${fontFamily};
       color: #1e293b;
       background-color: #ffffff;
       line-height: 1.55;
@@ -136,7 +151,7 @@ export class TechnicalProposalPdfService {
 
     /* Header Bar */
     .header {
-      border-bottom: 2px solid #0f172a;
+      border-bottom: 2px solid ${primaryColor};
       padding-bottom: 14px;
       margin-bottom: 20px;
     }
@@ -154,7 +169,7 @@ export class TechnicalProposalPdfService {
       font-weight: 800;
       letter-spacing: 0.1em;
       text-transform: uppercase;
-      background-color: #0f172a;
+      background-color: ${primaryColor};
       color: #ffffff;
       padding: 4px 10px;
       border-radius: 4px;
@@ -169,7 +184,7 @@ export class TechnicalProposalPdfService {
     .job-title {
       font-size: 17pt;
       font-weight: 800;
-      color: #0f172a;
+      color: ${primaryColor};
       line-height: 1.25;
       margin-bottom: 8px;
       letter-spacing: -0.02em;
@@ -461,23 +476,27 @@ export class TechnicalProposalPdfService {
   </div>
 
   <!-- Executive Summary (The 35-word Hook & Bridge) -->
-  <div class="executive-brief">
-    <div class="executive-brief-title">Executive Summary & Strategic Orientation</div>
+  ${showSummary ? `
+  <div class="executive-brief" style="border-left: 3px solid ${accentColor};">
+    <div class="executive-brief-title" style="color: ${primaryColor};">${summaryTitle}</div>
     <div class="executive-brief-content">
       "${this.escapeHtml(input.coverLetter35Words)}"
     </div>
   </div>
+  ` : ''}
 
   <!-- Proposal Technical Body -->
+  ${showBody ? `
   <div class="proposal-body">
     ${bodyHtml}
   </div>
+  ` : ''}
 
   <!-- Embedded Vector Mermaid Roadmap -->
-  ${input.mermaidDiagramCode ? `
+  ${showRoadmap && input.mermaidDiagramCode ? `
   <div class="roadmap-section">
-    <div class="roadmap-header">
-      <span>System Architecture & Execution Milestones</span>
+    <div class="roadmap-header" style="color: ${primaryColor};">
+      <span>${roadmapTitle}</span>
       <span style="font-family: 'JetBrains Mono', monospace; font-size: 7pt; color: #78716c;">FLOWCHART TD · VECTOR</span>
     </div>
     <div class="mermaid">
@@ -488,7 +507,7 @@ ${input.mermaidDiagramCode.trim()}
 
   <!-- Footer -->
   <div class="footer-note">
-    <span>Proposal Autopilot Enterprise · Verified Proof of Work</span>
+    <span>${footerLeft}</span>
     <span>Confidential Client Deliverable</span>
   </div>
 

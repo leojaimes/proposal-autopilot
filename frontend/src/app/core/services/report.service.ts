@@ -441,6 +441,28 @@ export class ReportService {
     }>(url, { lang, forceRefresh });
   }
 
+  public getProfileDocumentTemplate(profileId: string) {
+    const configBase = this.baseUrl.replace(/\/scraping$/, '/config');
+    return this.http.get<{
+      profileId: string;
+      brandKit: any;
+      documentTemplates: any;
+    }>(`${configBase}/profiles/${profileId}/document-template`);
+  }
+
+  public updateProfileDocumentTemplate(
+    profileId: string,
+    payload: { brandKit?: any; documentTemplates?: any },
+  ) {
+    const configBase = this.baseUrl.replace(/\/scraping$/, '/config');
+    return this.http.patch<{
+      success: boolean;
+      profileId: string;
+      brandKit: any;
+      documentTemplates: any;
+    }>(`${configBase}/profiles/${profileId}/document-template`, payload);
+  }
+
   private buildPdfDownloadName(
     docType: 'cv' | 'cover_letter',
     companyName?: string,
@@ -499,6 +521,57 @@ export class ReportService {
     );
   }
 
+  public downloadDocx(
+    jobId: string,
+    docType: 'technical_proposal' | 'ats_cv' | 'ats_letter',
+    lang: 'en' | 'es' = 'en',
+  ) {
+    const personaName = this.pipeline.activeProfile()?.name || '';
+    const url = personaName
+      ? `${this.baseUrl}/jobs/${jobId}/docx?docType=${docType}&lang=${lang}&personaName=${encodeURIComponent(personaName)}`
+      : `${this.baseUrl}/jobs/${jobId}/docx?docType=${docType}&lang=${lang}`;
+    return this.http.get(url, { responseType: 'blob' }).pipe(
+      tap((blob) => {
+        const blobUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = `${docType}_${lang}.docx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(blobUrl);
+      }),
+    );
+  }
+
+  public listDocumentVersions(
+    jobId: string,
+    docType: 'technical_proposal' | 'ats_cv' | 'ats_letter',
+    lang: 'en' | 'es' = 'en',
+  ) {
+    const personaName = this.pipeline.activeProfile()?.name || '';
+    const url = personaName
+      ? `${this.baseUrl}/jobs/${jobId}/versions?docType=${docType}&lang=${lang}&personaName=${encodeURIComponent(personaName)}`
+      : `${this.baseUrl}/jobs/${jobId}/versions?docType=${docType}&lang=${lang}`;
+    return this.http.get<{ versions: Array<{ id: string; version: number; sectionsJson: Record<string, string>; r2PdfKey?: string }> }>(url);
+  }
+
+  public saveDocumentVersion(
+    jobId: string,
+    payload: {
+      docType: 'technical_proposal' | 'ats_cv' | 'ats_letter';
+      lang: 'en' | 'es';
+      title: string;
+      sections: Record<string, string>;
+    },
+  ) {
+    const personaName = this.pipeline.activeProfile()?.name || '';
+    return this.http.post<{ success: boolean; version: any }>(`${this.baseUrl}/jobs/${jobId}/versions`, {
+      ...payload,
+      personaName,
+    });
+  }
+
   public fetchScrapingHistory() {
     return this.http.get<ScrapingHistoryResponse>(`${this.baseUrl}/history`).pipe(
       catchError(() => of({ runs: [], summary: { totalRuns: 0, observedCostRuns: 0, totalObservedCostUsd: 0 } })),
@@ -527,5 +600,13 @@ export class ReportService {
     ).subscribe({
       error: (err) => console.error('Error al descargar reporte Excel:', err),
     });
+  }
+
+  public importUpworkJobByUrl(url: string) {
+    const personaName = this.pipeline.activeProfile()?.name || undefined;
+    return this.http.post<{ success: boolean; jobPost?: { id: string } }>(
+      `${this.baseUrl}/upwork-job/import`,
+      { url, personaName },
+    );
   }
 }

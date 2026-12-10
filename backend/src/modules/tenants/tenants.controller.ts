@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Post, Delete, Body, Param, UseInterceptors, UploadedFile, Res } from '@nestjs/common';
+import { Controller, Get, Put, Patch, Post, Delete, Body, Param, UseInterceptors, UploadedFile, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { 
@@ -190,6 +190,21 @@ export class TenantsController {
   ) {
     const tenantId = this.tenantContext.getTenantId();
     return this.tenantsService.updateProfileCv(tenantId, id, baseCv);
+  }
+
+  @Get('profiles/:id/document-template')
+  async getProfileDocumentTemplate(@Param('id') id: string) {
+    const tenantId = this.tenantContext.getTenantId();
+    return this.tenantsService.getProfileDocumentTemplate(tenantId, id);
+  }
+
+  @Patch('profiles/:id/document-template')
+  async updateProfileDocumentTemplate(
+    @Param('id') id: string,
+    @Body() body: { brandKit?: Record<string, unknown> | null; documentTemplates?: Record<string, unknown> | null },
+  ) {
+    const tenantId = this.tenantContext.getTenantId();
+    return this.tenantsService.updateProfileDocumentTemplate(tenantId, id, body || {});
   }
 
   /**

@@ -144,3 +144,38 @@ test('synthesizeProfileFromCv processes valid text input and delegates to claude
   assert.equal(invokedText, sampleCvText);
 });
 
+test('updateProfileDocumentTemplate_persists_brandKit_and_templates_scoped_by_tenant', async () => {
+  const tenantId = 'tenant-1';
+  const profileId = 'profile-1';
+  let findWhere: any = null;
+  let savedData: any = null;
+  const prisma = {
+    positioningProfile: {
+      findFirst: async ({ where }: any) => {
+        findWhere = where;
+        return { id: profileId };
+      },
+      update: async ({ data }: any) => {
+        savedData = data;
+        return {
+          id: profileId,
+          brandKit: data.brandKit,
+          documentTemplates: data.documentTemplates,
+        };
+      },
+    },
+  };
+  const service = new TenantsService(prisma as any, {} as any);
+  const res = await (service as any).updateProfileDocumentTemplate(tenantId, profileId, {
+    brandKit: { primaryColor: '#7C3AED', footerText: 'Armando UX Studio' },
+    documentTemplates: {
+      ats_cv: [{ id: 'experience', order: 1 }],
+    },
+  });
+
+  assert.deepEqual(findWhere, { id: profileId, tenantId });
+  assert.equal(res.success, true);
+  assert.equal(savedData.brandKit.primaryColor, '#7C3AED');
+  assert.equal(savedData.documentTemplates.ats_cv[0].id, 'experience');
+});
+

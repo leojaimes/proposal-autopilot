@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { ResolvedDocumentTemplate } from './document-studio/document-template';
 
 export interface ProfileData {
   name: string;
@@ -863,21 +864,22 @@ ${JSON.stringify(baseData)}`;
       .trim();
   }
 
-  public async generateCvPdf(data: BaseCvData): Promise<Buffer> {
-    const html = this.buildCvHtml(data);
+  public async generateCvPdf(data: BaseCvData, resolvedTemplate?: ResolvedDocumentTemplate): Promise<Buffer> {
+    const html = this.buildCvHtml(data, resolvedTemplate);
     return await this.renderPdfViaGotenberg(html);
   }
 
   public async generateCoverLetterPdf(
     profile: ProfileData,
     cl: CoverLetterData,
-    companyDisplay: string
+    companyDisplay: string,
+    resolvedTemplate?: ResolvedDocumentTemplate,
   ): Promise<Buffer> {
-    const html = this.buildCoverLetterHtml(profile, cl, companyDisplay);
+    const html = this.buildCoverLetterHtml(profile, cl, companyDisplay, resolvedTemplate);
     return await this.renderPdfViaGotenberg(html);
   }
 
-  public buildCvHtml(data: BaseCvData): string {
+  public buildCvHtml(data: BaseCvData, resolvedTemplate?: ResolvedDocumentTemplate): string {
     const skillsHtml = data.skills_technical
       .map(
         (cat) => `
@@ -947,12 +949,74 @@ ${JSON.stringify(baseData)}`;
       ? `<span class="contact-divider">|</span><span>LinkedIn: ${data.profile.linkedin_label || 'linkedIn'}</span>`
       : '';
 
+    const sectionBlocks: Record<string, (title: string) => string> = {
+      summary: (title) => `
+            <section class="cv-section">
+              <h2 class="section-title">${title}</h2>
+              <p class="summary-text">${data.summary.text}</p>
+            </section>`,
+      skills_technical: (title) => `
+            <section class="cv-section">
+              <h2 class="section-title">${title}</h2>
+              <div class="skills-grid">
+                ${skillsHtml}
+              </div>
+            </section>`,
+      experience: (title) => `
+            <section class="cv-section">
+              <h2 class="section-title">${title}</h2>
+              ${experienceHtml}
+            </section>`,
+      education: (title) =>
+        data.education && data.education.length > 0
+          ? `
+            <section class="cv-section">
+              <h2 class="section-title">${title}</h2>
+              ${educationHtml}
+            </section>`
+          : '',
+      languages: (title) =>
+        data.languages && data.languages.length > 0
+          ? `
+            <section class="cv-section">
+              <h2 class="section-title">${title}</h2>
+              <div class="languages-list">
+                ${languagesHtml}
+              </div>
+            </section>`
+          : '',
+    };
+
+    const defaultTitles: Record<string, string> = {
+      summary: isEs ? 'Resumen' : 'Summary',
+      skills_technical: isEs ? 'Habilidades Técnicas' : 'Technical Skills',
+      experience: isEs ? 'Experiencia Laboral' : 'Experience',
+      education: isEs ? 'Educación' : 'Education',
+      languages: isEs ? 'Idiomas' : 'Languages',
+    };
+
+    const sectionsHtml = resolvedTemplate
+      ? resolvedTemplate.sections
+          .filter((s) => s.enabled && sectionBlocks[s.id])
+          .map((s) => sectionBlocks[s.id](s.title))
+          .join('')
+      : ['summary', 'skills_technical', 'experience', 'education', 'languages']
+          .map((id) => sectionBlocks[id](defaultTitles[id]))
+          .join('');
+
+    const brandCss = resolvedTemplate
+      ? `\nbody, .cv-header, .section-title { font-family: ${resolvedTemplate.brandKit.fontFamily}; }\n.cv-header { border-bottom-color: ${resolvedTemplate.brandKit.primaryColor}; }\n.section-title, .cv-header .name { color: ${resolvedTemplate.brandKit.primaryColor}; border-bottom-color: ${resolvedTemplate.brandKit.accentColor}; }`
+      : '';
+    const brandFooter = resolvedTemplate?.brandKit.footerText
+      ? `<footer style="margin-top: 16px; font-size: 8pt; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px;">${resolvedTemplate.brandKit.footerText}</footer>`
+      : '';
+
     return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="UTF-8" />
     <title>${data.profile.name} - ${data.profile.role}</title>
-    <style>${ATS_CV_CSS}</style>
+    <style>${ATS_CV_CSS}${brandCss}</style>
   </head>
   <body>
     <table class="layout-table">
@@ -969,37 +1033,8 @@ ${JSON.stringify(baseData)}`;
                 ${linkedinSection}
               </div>
             </header>
-
-            <section class="cv-section">
-              <h2 class="section-title">${isEs ? 'Resumen' : 'Summary'}</h2>
-              <p class="summary-text">${data.summary.text}</p>
-            </section>
-
-            <section class="cv-section">
-              <h2 class="section-title">${isEs ? 'Habilidades Técnicas' : 'Technical Skills'}</h2>
-              <div class="skills-grid">
-                ${skillsHtml}
-              </div>
-            </section>
-
-            <section class="cv-section">
-              <h2 class="section-title">${isEs ? 'Experiencia Laboral' : 'Experience'}</h2>
-              ${experienceHtml}
-            </section>
-
-            ${data.education && data.education.length > 0 ? `
-            <section class="cv-section">
-              <h2 class="section-title">${isEs ? 'Educación' : 'Education'}</h2>
-              ${educationHtml}
-            </section>` : ''}
-
-            ${data.languages && data.languages.length > 0 ? `
-            <section class="cv-section">
-              <h2 class="section-title">${isEs ? 'Idiomas' : 'Languages'}</h2>
-              <div class="languages-list">
-                ${languagesHtml}
-              </div>
-            </section>` : ''}
+            ${sectionsHtml}
+            ${brandFooter}
           </td>
         </tr>
       </tbody>
@@ -1011,7 +1046,8 @@ ${JSON.stringify(baseData)}`;
   public buildCoverLetterHtml(
     profile: ProfileData,
     cl: CoverLetterData,
-    companyDisplay: string
+    companyDisplay: string,
+    resolvedTemplate?: ResolvedDocumentTemplate,
   ): string {
     const paragraphsHtml = cl.paragraphs
       .map((p) => `<p class="cl-paragraph">${p}</p>`)
@@ -1021,12 +1057,25 @@ ${JSON.stringify(baseData)}`;
       ? `<span class="contact-divider">|</span><span>LinkedIn: ${profile.linkedin_label || 'linkedIn'}</span>`
       : '';
 
+    const secMap = new Map((resolvedTemplate?.sections || []).map((s) => [s.id, s]));
+    const showSubject = secMap.get('subject')?.enabled !== false;
+    const showSalutation = secMap.get('salutation')?.enabled !== false;
+    const showParagraphs = secMap.get('paragraphs')?.enabled !== false;
+    const showValediction = secMap.get('valediction')?.enabled !== false;
+
+    const brandCss = resolvedTemplate
+      ? `\nbody, .cv-header { font-family: ${resolvedTemplate.brandKit.fontFamily}; }\n.cv-header { border-bottom-color: ${resolvedTemplate.brandKit.primaryColor}; }\n.cv-header .name, .cl-subject-line strong { color: ${resolvedTemplate.brandKit.primaryColor}; }`
+      : '';
+    const brandFooter = resolvedTemplate?.brandKit.footerText
+      ? `<footer style="margin-top: 20px; font-size: 8pt; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px;">${resolvedTemplate.brandKit.footerText}</footer>`
+      : '';
+
     return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="UTF-8" />
     <title>Cover Letter - ${profile.name} - ${companyDisplay}</title>
-    <style>${ATS_CL_CSS}</style>
+    <style>${ATS_CL_CSS}${brandCss}</style>
   </head>
   <body>
     <table class="layout-table">
@@ -1055,18 +1104,18 @@ ${JSON.stringify(baseData)}`;
               </div>
             </div>
 
-            <div class="cl-subject-line">
-              <strong>Subject:</strong> ${cl.subject}
-            </div>
+            ${showSubject ? `<div class="cl-subject-line"><strong>Subject:</strong> ${cl.subject}</div>` : ''}
 
-            <p class="cl-salutation">${cl.salutation}</p>
-            ${paragraphsHtml}
+            ${showSalutation ? `<p class="cl-salutation">${cl.salutation}</p>` : ''}
+            ${showParagraphs ? paragraphsHtml : ''}
 
+            ${showValediction ? `
             <div class="cl-signoff-block">
               <p class="cl-signoff-valediction">${cl.valediction}</p>
               <p class="cl-signature-name">${profile.name}</p>
               <p class="cl-signature-role">${profile.role}</p>
-            </div>
+            </div>` : ''}
+            ${brandFooter}
           </td>
         </tr>
       </tbody>

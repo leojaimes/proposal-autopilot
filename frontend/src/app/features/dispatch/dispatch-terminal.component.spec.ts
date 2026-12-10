@@ -118,4 +118,58 @@ describe('DispatchTerminalComponent.getClientBadge', () => {
     expect(prevented).toBeTrue();
     expect(closed).toBeTrue();
   });
+
+  it('saves_brandKit_and_section_template_overrides_to_active_profile', () => {
+    let calledArgs: any = null;
+    const mockCtx: any = {
+      pipeline: { activeProfile: () => ({ id: 'prof-123', name: 'AI-Native UX Architect' }) },
+      report: {
+        updateProfileDocumentTemplate: (profileId: string, payload: any) => {
+          calledArgs = { profileId, payload };
+          return { subscribe: ({ next }: any) => next({ success: true }) };
+        },
+      },
+      brandKit: Object.assign(() => ({ primaryColor: '#7C3AED', accentColor: '#06B6D4', fontFamily: 'Inter, Arial, sans-serif', footerText: 'UX Studio' }), { set: () => {} }),
+      documentTemplates: Object.assign(() => ({ ats_cv: [{ id: 'summary', title: 'Resumen', enabled: true, order: 1 }] }), { set: () => {} }),
+      isSavingTemplate: { set: () => {} },
+      showTemplateCustomizer: { set: () => {} },
+      successBanner: { set: () => {} },
+    };
+
+    (DispatchTerminalComponent.prototype as any).saveProfileDocumentTemplate.call(mockCtx);
+    expect(calledArgs?.profileId).toBe('prof-123');
+    expect(calledArgs?.payload?.brandKit?.primaryColor).toBe('#7C3AED');
+    expect(calledArgs?.payload?.documentTemplates?.ats_cv?.[0]?.id).toBe('summary');
+  });
+
+  it('opens Upwork import modal when clicking the "+" button and submits URL to refresh jobs list', () => {
+    let importedUrl = '';
+    let refreshed = false;
+    const isModalOpen = Object.assign(() => false, { value: false, set(v: boolean) { this.value = v; } });
+    const importUrl = Object.assign(() => 'https://www.upwork.com/jobs/~022128260491415618194', { value: 'https://www.upwork.com/jobs/~022128260491415618194', set(v: string) { this.value = v; } });
+    const isImporting = Object.assign(() => false, { value: false, set(v: boolean) { this.value = v; } });
+    const importError = Object.assign(() => '', { value: '', set(v: string) { this.value = v; } });
+
+    const mockCtx: any = {
+      isUpworkImportModalOpen: isModalOpen,
+      upworkImportUrl: importUrl,
+      isImportingUpworkUrl: isImporting,
+      upworkImportError: importError,
+      report: {
+        importUpworkJobByUrl: (url: string) => {
+          importedUrl = url;
+          return { subscribe: ({ next }: any) => next({ success: true, jobPost: { id: 'job-up-99' } }) };
+        },
+        refresh: () => { refreshed = true; },
+      },
+    };
+
+    (DispatchTerminalComponent.prototype as any).openUpworkImportModal.call(mockCtx);
+    expect(isModalOpen.value).toBeTrue();
+
+    (DispatchTerminalComponent.prototype as any).submitUpworkImport.call(mockCtx);
+    expect(importedUrl).toBe('https://www.upwork.com/jobs/~022128260491415618194');
+    expect(refreshed).toBeTrue();
+    expect(isModalOpen.value).toBeFalse();
+  });
 });

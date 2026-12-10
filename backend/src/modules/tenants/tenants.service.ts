@@ -761,6 +761,50 @@ export class TenantsService {
     };
   }
 
+  async getProfileDocumentTemplate(tenantId: string, profileId: string) {
+    const profile = await this.prisma.positioningProfile.findFirst({
+      where: { id: profileId, tenantId },
+    });
+    if (!profile) {
+      throw new NotFoundException(`Perfil no encontrado para el tenant ${tenantId}`);
+    }
+    return {
+      profileId: profile.id,
+      brandKit: profile.brandKit || null,
+      documentTemplates: profile.documentTemplates || null,
+    };
+  }
+
+  async updateProfileDocumentTemplate(
+    tenantId: string,
+    profileId: string,
+    payload: { brandKit?: Record<string, unknown> | null; documentTemplates?: Record<string, unknown> | null },
+  ) {
+    const profile = await this.prisma.positioningProfile.findFirst({
+      where: { id: profileId, tenantId },
+    });
+    if (!profile) {
+      throw new NotFoundException(`Perfil no encontrado para el tenant ${tenantId}`);
+    }
+
+    const updated = await this.prisma.positioningProfile.update({
+      where: { id: profileId },
+      data: {
+        ...(payload.brandKit !== undefined ? { brandKit: payload.brandKit as Prisma.InputJsonValue } : {}),
+        ...(payload.documentTemplates !== undefined
+          ? { documentTemplates: payload.documentTemplates as Prisma.InputJsonValue }
+          : {}),
+      },
+    });
+
+    return {
+      success: true,
+      profileId: updated.id,
+      brandKit: updated.brandKit,
+      documentTemplates: updated.documentTemplates,
+    };
+  }
+
   /**
    * Ingesta un CV (desde archivo PDF o texto), lo traduce y estructura con Gemini
    * bajo el formato exacto de Publications (ats-cv) y lo guarda directamente en PostgreSQL.

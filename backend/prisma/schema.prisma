@@ -184,6 +184,8 @@ model PositioningProfile {
   tangentialRoles     String[] @default([]) @map("tangential_roles")
   excludedRoles       String[] @default([]) @map("excluded_roles")
   baseCv              Json?    @map("base_cv")
+  brandKit            Json?    @map("brand_kit")
+  documentTemplates   Json?    @map("document_templates")
   isActive            Boolean  @default(true) @map("is_active")
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
@@ -993,4 +995,22 @@ model ProspectedBusinessSocial {
   @@unique([businessId, platform], name: "uq_business_social_platform")
   @@index([businessId])
   @@map("prospected_business_socials")
+}
+
+model DocumentVersion {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  jobPostId            String   @map("job_post_id") @db.Uuid
+  positioningProfileId String   @map("positioning_profile_id") @db.Uuid
+  docType              String   @map("doc_type") @db.VarChar(40)
+  version              Int
+  lang                 String   @default("en") @db.VarChar(10)
+  title                String   @db.VarChar(500)
+  sectionsJson         Json     @map("sections_json")
+  r2PdfKey             String?  @map("r2_pdf_key") @db.Text
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, jobPostId, positioningProfileId, docType, lang, version], name: "uq_doc_version")
+  @@index([tenantId, jobPostId, positioningProfileId, docType, lang])
+  @@map("document_versions")
 }

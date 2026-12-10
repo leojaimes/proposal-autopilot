@@ -32,6 +32,11 @@ import {
   LucideChevronRight,
 } from '@lucide/angular';
 import { MermaidViewerComponent } from '../../shared/components/mermaid-viewer/mermaid-viewer.component';
+import {
+  DocumentStudioSheetComponent,
+  PortableBrandKit,
+  PortableSectionConfig,
+} from '../../shared/document-studio/document-studio-sheet.component';
 import { JobCardSkeletonComponent } from './job-card-skeleton.component';
 import { I18nPipe } from '../../core/pipes/i18n.pipe';
 
@@ -43,6 +48,7 @@ import { I18nPipe } from '../../core/pipes/i18n.pipe';
     FormsModule,
     I18nPipe,
     MermaidViewerComponent,
+    DocumentStudioSheetComponent,
     JobCardSkeletonComponent,
     LucideZap,
     LucideSparkles,
@@ -96,6 +102,38 @@ export class DispatchTerminalComponent {
   public readonly isRegenerating = signal<boolean>(false);
   public readonly selectedProofStoryKey = signal<string>('');
   public readonly successBanner = signal<string>('');
+  public readonly showTemplateCustomizer = signal<boolean>(false);
+  public readonly isSavingTemplate = signal<boolean>(false);
+  public readonly documentVersions = signal<Array<{ id: string; version: number; sectionsJson?: Record<string, string> }>>([]);
+  public readonly activeDocumentVersion = signal<number | null>(null);
+  public readonly isSavingVersion = signal<boolean>(false);
+  public readonly brandKit = signal<PortableBrandKit>({
+    primaryColor: '#0F172A',
+    accentColor: '#06B6D4',
+    fontFamily: 'Inter, Arial, sans-serif',
+    headerText: '',
+    footerText: '',
+  });
+  public readonly documentTemplates = signal<Record<string, PortableSectionConfig[]>>({
+    technical_proposal: [
+      { id: 'executive_summary', title: 'Executive Summary', enabled: true, order: 1, required: true },
+      { id: 'technical_solution', title: 'Technical Architecture & Solution', enabled: true, order: 2, required: true },
+      { id: 'roadmap_milestones', title: '90-Day Execution & Milestones', enabled: true, order: 3 },
+    ],
+    ats_cv: [
+      { id: 'summary', title: 'Professional Summary', enabled: true, order: 1, required: true },
+      { id: 'skills_technical', title: 'Technical Skills', enabled: true, order: 2 },
+      { id: 'experience', title: 'Work Experience', enabled: true, order: 3, required: true },
+      { id: 'education', title: 'Education', enabled: true, order: 4 },
+      { id: 'languages', title: 'Languages', enabled: true, order: 5 },
+    ],
+    ats_letter: [
+      { id: 'subject', title: 'Subject', enabled: true, order: 1, required: true },
+      { id: 'salutation', title: 'Salutation', enabled: true, order: 2, required: true },
+      { id: 'paragraphs', title: 'Body Paragraphs', enabled: true, order: 3, required: true },
+      { id: 'valediction', title: 'Sign-off', enabled: true, order: 4, required: true },
+    ],
+  });
 
   public readonly highFitCount = computed(() =>
     this.report.filteredJobs().filter(j => j.fitLabel === 'High').length
@@ -411,6 +449,7 @@ export class DispatchTerminalComponent {
   public openDocumentStudio(tab: 'job_description' | 'technical' | 'ats_cv' | 'ats_letter' | 'roadmap' = 'technical'): void {
     this.activeDocumentTab.set(tab);
     this.isDocumentStudioOpen.set(true);
+    this.loadDocumentVersions?.();
   }
 
   public closeDocumentStudio(): void {
@@ -626,6 +665,7 @@ export class DispatchTerminalComponent {
   }
 
   public readonly isDownloadingPdf = signal<boolean>(false);
+  public readonly isDownloadingDocx = signal<boolean>(false);
   public readonly isTailoringApplication = signal<boolean>(false);
   public readonly isDownloadingCv = signal<boolean>(false);
   public readonly isDownloadingCoverLetter = signal<boolean>(false);
@@ -746,6 +786,18 @@ export class DispatchTerminalComponent {
     });
   }
 
+  public downloadDocx(job: JobReportItem, docType: 'technical_proposal' | 'ats_cv' | 'ats_letter'): void {
+    if (!job || !job.id || this.isDownloadingDocx()) return;
+    this.isDownloadingDocx.set(true);
+    this.report.downloadDocx(job.id, docType, this.tailoredApplicationLang()).subscribe({
+      next: () => this.isDownloadingDocx.set(false),
+      error: (err) => {
+        console.error('Error al descargar DOCX:', err);
+        this.isDownloadingDocx.set(false);
+      },
+    });
+  }
+
   public downloadPdf(job: JobReportItem): void {
     if (!job || !job.id || this.isDownloadingPdf()) return;
     this.isDownloadingPdf.set(true);
@@ -757,6 +809,192 @@ export class DispatchTerminalComponent {
         console.error('Error al descargar PDF:', err);
         this.isDownloadingPdf.set(false);
       }
+    });
+  }
+
+  public getTemplateKeyForTab(): 'technical_proposal' | 'ats_cv' | 'ats_letter' {
+    const tab = this.activeDocumentTab();
+    if (tab === 'ats_cv') return 'ats_cv';
+    if (tab === 'ats_letter') return 'ats_letter';
+    return 'technical_proposal';
+  }
+
+  public getSectionsForCurrentTab(): PortableSectionConfig[] {
+    return this.documentTemplates()[this.getTemplateKeyForTab()] || [];
+  }
+
+  public getSectionContentsForCurrentTab(job: JobReportItem): Record<string, string> {
+    const tab = this.activeDocumentTab();
+    if (tab === 'ats_letter') {
+      return {
+        subject: `Application for ${job.jobTitle}`,
+        salutation: `Dear Hiring Team${job.companyName ? ' at ' + job.companyName : ''},`,
+        paragraphs: job.tailoredCoverLetter || '',
+        valediction: 'Sincerely,',
+      };
+    }
+    return {
+      executive_summary: job.coverLetter || '',
+      technical_solution: job.technicalProposal || '',
+      roadmap_milestones: job.mermaidCode || '',
+    };
+  }
+
+  public onSheetSectionChange(event: { sectionId: string; value: string }): void {
+    const tab = this.activeDocumentTab();
+    this.selectedJob.update((j) => {
+      if (!j) return null;
+      if (tab === 'ats_letter' && event.sectionId === 'paragraphs') {
+        return { ...j, tailoredCoverLetter: event.value };
+      }
+      if (event.sectionId === 'technical_solution') {
+        return { ...j, technicalProposal: event.value };
+      }
+      if (event.sectionId === 'executive_summary') {
+        return { ...j, coverLetter: event.value };
+      }
+      if (event.sectionId === 'roadmap_milestones') {
+        return { ...j, mermaidCode: event.value };
+      }
+      return j;
+    });
+  }
+
+  public onSheetAiInstruction(event: { instruction: string; sectionContents: Record<string, string> }): void {
+    const current = this.selectedJob();
+    if (!current) return;
+    if (this.activeDocumentTab() === 'ats_letter') {
+      this.tailorApplication(current);
+    } else {
+      this.regenerateProposal();
+    }
+    this.successBanner.set(`✨ Aplicando instrucción IA: "${event.instruction}"`);
+    setTimeout(() => this.successBanner.set(''), 4000);
+  }
+
+  public toggleSectionEnabled(sectionId: string): void {
+    const key = this.getTemplateKeyForTab();
+    this.documentTemplates.update((all) => ({
+      ...all,
+      [key]: (all[key] || []).map((s) => (s.id === sectionId ? { ...s, enabled: !s.enabled } : s)),
+    }));
+  }
+
+  public moveSectionOrder(sectionId: string, direction: -1 | 1): void {
+    const key = this.getTemplateKeyForTab();
+    const list = [...(this.documentTemplates()[key] || [])].sort((a, b) => a.order - b.order);
+    const idx = list.findIndex((s) => s.id === sectionId);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return;
+    [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+    const reordered = list.map((s, i) => ({ ...s, order: i + 1 }));
+    this.documentTemplates.update((all) => ({ ...all, [key]: reordered }));
+  }
+
+  public updateBrandKitField(field: keyof PortableBrandKit, value: string): void {
+    this.brandKit.update((bk) => ({ ...bk, [field]: value }));
+  }
+
+  public saveProfileDocumentTemplate(): void {
+    const profileId = this.pipeline.activeProfile()?.id;
+    if (!profileId) return;
+    this.isSavingTemplate.set(true);
+    this.report
+      .updateProfileDocumentTemplate(profileId, {
+        brandKit: this.brandKit(),
+        documentTemplates: this.documentTemplates(),
+      })
+      .subscribe({
+        next: () => {
+          this.isSavingTemplate.set(false);
+          this.showTemplateCustomizer.set(false);
+          this.successBanner.set('✓ Marca y plantilla guardadas en tu perfil.');
+          setTimeout(() => this.successBanner.set(''), 3500);
+        },
+        error: () => {
+          this.isSavingTemplate.set(false);
+        },
+      });
+  }
+
+  public loadDocumentVersions(): void {
+    const job = this.selectedJob();
+    if (!job?.id) return;
+    const docType = this.getTemplateKeyForTab();
+    this.report.listDocumentVersions(job.id, docType, this.tailoredApplicationLang()).subscribe({
+      next: (res) => {
+        const list = res?.versions || [];
+        this.documentVersions.set(list);
+        this.activeDocumentVersion.set(list[0]?.version ?? null);
+      },
+      error: () => this.documentVersions.set([]),
+    });
+  }
+
+  public onVersionSelect(ver: { id: string; version: number; sectionsJson?: Record<string, string> }): void {
+    this.activeDocumentVersion.set(ver.version);
+    const sec = ver.sectionsJson || {};
+    for (const [sectionId, value] of Object.entries(sec)) {
+      this.onSheetSectionChange({ sectionId, value });
+    }
+  }
+
+  public onSaveDocumentVersion(sections: Record<string, string>): void {
+    const job = this.selectedJob();
+    if (!job?.id || this.isSavingVersion()) return;
+    this.isSavingVersion.set(true);
+    this.report
+      .saveDocumentVersion(job.id, {
+        docType: this.getTemplateKeyForTab(),
+        lang: this.tailoredApplicationLang(),
+        title: job.jobTitle,
+        sections,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isSavingVersion.set(false);
+          if (res?.version) {
+            this.documentVersions.update((list) => [res.version, ...list]);
+            this.activeDocumentVersion.set(res.version.version);
+            this.successBanner.set(`✓ Versión v${res.version.version} guardada y cacheada en R2.`);
+            setTimeout(() => this.successBanner.set(''), 3500);
+          }
+        },
+        error: () => this.isSavingVersion.set(false),
+      });
+  }
+
+  public isUpworkImportModalOpen = signal<boolean>(false);
+  public upworkImportUrl = signal<string>('');
+  public isImportingUpworkUrl = signal<boolean>(false);
+  public upworkImportError = signal<string>('');
+
+  public openUpworkImportModal(): void {
+    this.upworkImportError.set('');
+    this.isUpworkImportModalOpen.set(true);
+  }
+
+  public closeUpworkImportModal(): void {
+    if (this.isImportingUpworkUrl()) return;
+    this.isUpworkImportModalOpen.set(false);
+  }
+
+  public submitUpworkImport(): void {
+    const url = (this.upworkImportUrl() || '').trim();
+    if (!url || this.isImportingUpworkUrl()) return;
+    this.isImportingUpworkUrl.set(true);
+    this.upworkImportError.set('');
+    this.report.importUpworkJobByUrl(url).subscribe({
+      next: (res) => {
+        this.isImportingUpworkUrl.set(false);
+        this.isUpworkImportModalOpen.set(false);
+        this.upworkImportUrl.set('');
+        this.report.refresh();
+      },
+      error: (err) => {
+        this.isImportingUpworkUrl.set(false);
+        this.upworkImportError.set(err?.error?.message || 'No se pudo importar la vacante de Upwork.');
+      },
     });
   }
 }

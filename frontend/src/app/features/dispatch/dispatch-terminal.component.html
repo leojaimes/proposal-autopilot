@@ -45,7 +45,11 @@
 
         <!-- Feed Navigation Micro-bar (Stitch) -->
         <div class="flex items-center justify-between px-1 text-[11px] text-content-muted font-mono">
-          <span>{{ 'terminal.queue_title' | translate }} ({{ filteredJobs().length }} leads)</span>
+          <div class="flex items-center gap-1.5">
+            <span>{{ 'terminal.queue_title' | translate }} ({{ filteredJobs().length }} leads)</span>
+            <button type="button" (click)="openUpworkImportModal()" title="Importar vacante de Upwork por link"
+              class="w-5 h-5 rounded bg-brand-primary/20 text-brand-primary hover:bg-brand-primary/30 border border-brand-primary/40 flex items-center justify-center font-bold text-xs leading-none">+</button>
+          </div>
           <div class="flex items-center gap-1 text-[10px]">
             <span>{{ 'terminal.shortcuts' | translate }}</span>
             <kbd class="kbd-shortcut bg-[#262a35] px-1 py-0.2 rounded text-white">J</kbd>
@@ -872,6 +876,11 @@
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
+                  <button type="button" (click)="showTemplateCustomizer.set(!showTemplateCustomizer())"
+                          [ngClass]="showTemplateCustomizer() ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-[#171b26] text-content-muted hover:text-white border-white/[0.08]'"
+                          class="px-2.5 py-1.5 rounded-lg border text-xs font-mono cursor-pointer transition-colors">
+                    Marca &amp; Plantilla
+                  </button>
                   <div class="inline-flex rounded-lg bg-[#171b26] p-0.5 border border-white/[0.08] text-xs font-mono">
                     <button type="button" (click)="setTailoredLang('en')"
                             [ngClass]="tailoredApplicationLang() === 'en' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
@@ -890,6 +899,64 @@
 
               <div class="flex-1 overflow-y-auto p-6 sm:p-10">
                 <div class="max-w-4xl mx-auto space-y-6">
+                  @if (showTemplateCustomizer()) {
+                    <div class="p-5 rounded-2xl bg-[#0f131d] border border-cyan-500/30 space-y-4">
+                      <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-white font-headline">
+                          Marca del Perfil &amp; Secciones ({{ getTemplateKeyForTab() }})
+                        </h3>
+                        <button type="button" (click)="saveProfileDocumentTemplate()" [disabled]="isSavingTemplate()"
+                                class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50">
+                          {{ isSavingTemplate() ? 'Guardando...' : 'Guardar Marca y Plantilla' }}
+                        </button>
+                      </div>
+                      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                        <label class="space-y-1 text-content-muted">
+                          <span>Color Primario</span>
+                          <input type="color" [value]="brandKit().primaryColor"
+                                 (input)="updateBrandKitField('primaryColor', $any($event.target).value)"
+                                 class="w-full h-8 rounded bg-[#171b26] border border-white/[0.1] cursor-pointer" />
+                        </label>
+                        <label class="space-y-1 text-content-muted">
+                          <span>Color Acento</span>
+                          <input type="color" [value]="brandKit().accentColor"
+                                 (input)="updateBrandKitField('accentColor', $any($event.target).value)"
+                                 class="w-full h-8 rounded bg-[#171b26] border border-white/[0.1] cursor-pointer" />
+                        </label>
+                        <label class="space-y-1 text-content-muted">
+                          <span>Tipografía</span>
+                          <select [value]="brandKit().fontFamily"
+                                  (change)="updateBrandKitField('fontFamily', $any($event.target).value)"
+                                  class="w-full h-8 px-2 rounded bg-[#171b26] text-white border border-white/[0.1]">
+                            <option value="Inter, Arial, sans-serif">Inter (Sans)</option>
+                            <option value="Georgia, serif">Georgia (Serif)</option>
+                            <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                          </select>
+                        </label>
+                        <label class="space-y-1 text-content-muted">
+                          <span>Pie de página</span>
+                          <input type="text" [value]="brandKit().footerText || ''"
+                                 (input)="updateBrandKitField('footerText', $any($event.target).value)"
+                                 placeholder="Tu marca o estudio..."
+                                 class="w-full h-8 px-2.5 rounded bg-[#171b26] text-white border border-white/[0.1]" />
+                        </label>
+                      </div>
+                      <div class="space-y-1.5">
+                        @for (sec of getSectionsForCurrentTab(); track sec.id) {
+                          <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#171b26] border border-white/[0.06] text-xs">
+                            <label class="flex items-center gap-2 text-white cursor-pointer">
+                              <input type="checkbox" [checked]="sec.enabled" (change)="toggleSectionEnabled(sec.id)" />
+                              <span>{{ sec.title }}</span>
+                            </label>
+                            <div class="flex items-center gap-1">
+                              <button type="button" (click)="moveSectionOrder(sec.id, -1)" class="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-content-muted">↑</button>
+                              <button type="button" (click)="moveSectionOrder(sec.id, 1)" class="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-content-muted">↓</button>
+                            </div>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
                   @if (activeDocumentTab() === 'job_description') {
                     <div class="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -957,6 +1024,10 @@
                           <svg lucideFileDown class="w-4 h-4"></svg>
                           <span>{{ isDownloadingPdf() ? ('terminal.generating_pdf' | translate) : ('terminal.download_pdf' | translate) }}</span>
                         </button>
+                        <button type="button" (click)="downloadDocx(current, 'technical_proposal')" [disabled]="isDownloadingDocx()"
+                                class="px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                          <span>{{ isDownloadingDocx() ? 'Generando Word...' : 'Descargar Word (.docx)' }}</span>
+                        </button>
                       </div>
                     </div>
                     @if (isRegenerating()) {
@@ -986,9 +1057,21 @@
                       } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'technical') {
                         <iframe [src]="pdfPreviewUrl()" title="Propuesta Técnica PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
                       }
-                      <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
-                        {{ current.technicalProposal || 'Aún no hay propuesta técnica generada para este lead. Pulsa "Generar con IA".' }}
-                      </div>
+                      <app-document-studio-sheet
+                        [brandKit]="brandKit()"
+                        [sections]="getSectionsForCurrentTab()"
+                        [sectionContents]="getSectionContentsForCurrentTab(current)"
+                        [documentTitle]="current.jobTitle"
+                        [documentSubtitle]="current.contactNameFound ? 'Prepared for ' + current.contactNameFound : ''"
+                        [isAiBusy]="isRegenerating()"
+                        [versions]="documentVersions()"
+                        [activeVersionNumber]="activeDocumentVersion()"
+                        [isSavingVersion]="isSavingVersion()"
+                        (sectionChange)="onSheetSectionChange($event)"
+                        (aiInstruction)="onSheetAiInstruction($event)"
+                        (versionSelect)="onVersionSelect($event)"
+                        (saveVersion)="onSaveDocumentVersion($event)">
+                      </app-document-studio-sheet>
                     }
                   } @else if (activeDocumentTab() === 'ats_cv') {
                     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1025,6 +1108,10 @@
                           <button type="button" (click)="downloadCvPdf(current)" [disabled]="isDownloadingCv()"
                                   class="px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
                             {{ isDownloadingCv() ? 'Generando PDF...' : 'Descargar CV PDF' }}
+                          </button>
+                          <button type="button" (click)="downloadDocx(current, 'ats_cv')" [disabled]="isDownloadingDocx()"
+                                  class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
+                            {{ isDownloadingDocx() ? 'Generando Word...' : 'Descargar Word (.docx)' }}
                           </button>
                         }
                       </div>
@@ -1112,6 +1199,10 @@
                                   class="px-4 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
                             {{ isDownloadingCoverLetter() ? 'Generando PDF...' : 'Descargar Carta PDF' }}
                           </button>
+                          <button type="button" (click)="downloadDocx(current, 'ats_letter')" [disabled]="isDownloadingDocx()"
+                                  class="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-xs font-bold cursor-pointer disabled:opacity-50">
+                            {{ isDownloadingDocx() ? 'Generando Word...' : 'Descargar Word (.docx)' }}
+                          </button>
                         }
                       </div>
                     </div>
@@ -1131,9 +1222,21 @@
                         </div>
                       </div>
                     } @else if (current.tailoredCoverLetter) {
-                      <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-sm text-slate-200 leading-relaxed whitespace-pre-wrap font-sans shadow-2xl select-all">
-                        {{ current.tailoredCoverLetter }}
-                      </div>
+                      <app-document-studio-sheet
+                        [brandKit]="brandKit()"
+                        [sections]="getSectionsForCurrentTab()"
+                        [sectionContents]="getSectionContentsForCurrentTab(current)"
+                        [documentTitle]="current.jobTitle"
+                        [documentSubtitle]="current.detectedCompany || current.companyName || ''"
+                        [isAiBusy]="isTailoringApplication()"
+                        [versions]="documentVersions()"
+                        [activeVersionNumber]="activeDocumentVersion()"
+                        [isSavingVersion]="isSavingVersion()"
+                        (sectionChange)="onSheetSectionChange($event)"
+                        (aiInstruction)="onSheetAiInstruction($event)"
+                        (versionSelect)="onVersionSelect($event)"
+                        (saveVersion)="onSaveDocumentVersion($event)">
+                      </app-document-studio-sheet>
                       @if (pdfPreviewUrl() && pdfPreviewDocType() === 'cover_letter') {
                         <iframe [src]="pdfPreviewUrl()" title="Cover Letter PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
                       }
@@ -1221,5 +1324,31 @@
       <span class="text-content-secondary">Proposal Autopilot v1.2 · Cockpit Intelligence</span>
     </div>
   </footer>
+
+  @if (isUpworkImportModalOpen()) {
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" (click)="closeUpworkImportModal()">
+      <div class="w-full max-w-md rounded-xl bg-[#111521] border border-border-subtle p-5 shadow-2xl space-y-3" (click)="$event.stopPropagation()">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Importar vacante de Upwork</h3>
+          <button type="button" (click)="closeUpworkImportModal()" class="text-content-muted hover:text-white text-sm">✕</button>
+        </div>
+        <p class="text-xs text-content-secondary">Pega el link de Upwork (con ID ~02...) para extraerla, calificarla y dejarla lista.</p>
+        <input type="url" [ngModel]="upworkImportUrl()" (ngModelChange)="upworkImportUrl.set($event)"
+          placeholder="https://www.upwork.com/jobs/~02..."
+          class="w-full rounded-lg bg-[#0a0e18] border border-border-subtle px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-primary" />
+        @if (upworkImportError()) {
+          <p class="text-xs text-rose-400">{{ upworkImportError() }}</p>
+        }
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" (click)="closeUpworkImportModal()" [disabled]="isImportingUpworkUrl()"
+            class="px-3 py-1.5 rounded-lg text-xs text-content-secondary hover:text-white">Cancelar</button>
+          <button type="button" (click)="submitUpworkImport()" [disabled]="isImportingUpworkUrl() || !upworkImportUrl().trim()"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-primary text-white hover:opacity-90 disabled:opacity-50">
+            {{ isImportingUpworkUrl() ? 'Importando...' : 'Importar y calificar' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
 
 </div>

@@ -14,6 +14,9 @@ import { FitCalculationInput, FitCalculatorService } from '../scoring/services/f
 import { ClaudeProposalService } from '../proposals/claude-proposal.service';
 import { TechnicalProposalPdfService } from '../proposals/technical-proposal-pdf.service';
 import { CvTailorService, BaseCvData, CoverLetterData } from '../proposals/cv-tailor.service';
+import { resolveDocumentTemplate, PortableDocType } from '../proposals/document-studio/document-template';
+import { renderDocx } from '../proposals/document-studio/docx-renderer';
+import { DocumentVersionService } from '../proposals/document-version.service';
 import { MarketTaxonomyAssignmentService } from './services/market-taxonomy-assignment.service';
 import { MarketRadarOperationsService } from './services/market-radar-operations.service';
 import { MarketRadarDecisionService } from './services/market-radar-decision.service';
@@ -24,7 +27,7 @@ import { TaxonomyClassificationEventsService } from './services/taxonomy-classif
 import { TaxonomyClassificationWorkService } from './services/taxonomy-classification-work.service';
 import { MarketRadarMatrixService } from './services/market-radar-matrix.service';
 import { ExcelExportService } from './services/excel-export.service';
-import { buildRefreshMergeOutcome, matchRefreshItemsToCandidates, selectUpworkRefreshCandidates } from './services/upwork-selective-refresh';
+import { buildRefreshMergeOutcome, extractUpworkNumericJobIdFromUrl, matchRefreshItemsToCandidates, selectUpworkRefreshCandidates } from './services/upwork-selective-refresh';
 import { PrismaService } from '../../core/database/prisma.service';
 import { TenantContextService } from '../../core/context/tenant-context.service';
 import { BudgetType, JobStatus, MarketRadarDecisionStatus, StrategicLane, FitTier } from '@prisma/client';
@@ -221,6 +224,7 @@ export class ScrapingController {
     @Optional() private readonly companyEnricher?: CompanyEnricherService,
     @Optional() private readonly lambdaUpworkScraper?: LambdaUpworkScraperService,
     @Optional() private readonly lambdaLinkedInScraper?: LambdaLinkedInScraperService,
+    @Optional() private readonly documentVersions?: DocumentVersionService,
   ) {}
 
   /**
@@ -1675,7 +1679,7 @@ isActive: true,
       forceRefresh || Boolean(customCvData),
     );
 
-    return { job, result, cacheKey };
+    return { job, result, cacheKey, activeProfile };
   }
 
   /**
@@ -1724,15 +1728,20 @@ isActive: true,
   ) {
     const tenantId = this.tenantContext.getTenantId();
     const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
-    const { result, cacheKey } = await this.resolveTailoredApplication(
+    const { result, cacheKey, activeProfile } = await this.resolveTailoredApplication(
       tenantId,
       jobId,
       lang,
       personaNameQuery,
     );
 
+    const resolvedTemplate = resolveDocumentTemplate(
+      (activeProfile as any)?.brandKit,
+      (activeProfile as any)?.documentTemplates,
+      'ats_cv',
+    );
     const pdfBuffer = await this.cvTailor.getOrGeneratePdf(`${cacheKey}:cv`, () =>
-      this.cvTailor.generateCvPdf(result.adaptedCv),
+      this.cvTailor.generateCvPdf(result.adaptedCv, resolvedTemplate),
     );
     const filename = this.cvTailor.buildPdfFilename(
       result.adaptedCv.profile.name,
@@ -1764,18 +1773,24 @@ isActive: true,
   ) {
     const tenantId = this.tenantContext.getTenantId();
     const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
-    const { result, cacheKey } = await this.resolveTailoredApplication(
+    const { result, cacheKey, activeProfile } = await this.resolveTailoredApplication(
       tenantId,
       jobId,
       lang,
       personaNameQuery,
     );
 
+    const resolvedTemplate = resolveDocumentTemplate(
+      (activeProfile as any)?.brandKit,
+      (activeProfile as any)?.documentTemplates,
+      'ats_letter',
+    );
     const pdfBuffer = await this.cvTailor.getOrGeneratePdf(`${cacheKey}:cl`, () =>
       this.cvTailor.generateCoverLetterPdf(
         result.adaptedCv.profile,
         result.coverLetter,
         result.detectedCompany,
+        resolvedTemplate,
       ),
     );
     const filename = this.cvTailor.buildPdfFilename(
@@ -1795,9 +1810,233 @@ isActive: true,
   }
 
   /**
+   * GET /api/scraping/jobs/:id/docx
+   * Exporta cualquier documento del Document Studio a Word (.docx) respetando BrandKit y secciones.
+   */
+  @Get('jobs/:id/docx')
+  async downloadDocx(
+    @Param('id') jobId: string,
+    @Query('docType') docTypeQuery: string,
+    @Query('lang') langQuery: string,
+    @Query('personaName') personaNameQuery: string,
+    @Res() res: Response,
+  ) {
+    const tenantId = this.tenantContext.getTenantId();
+    const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
+    const docType: PortableDocType =
+      docTypeQuery === 'ats_cv' || docTypeQuery === 'ats_letter' ? docTypeQuery : 'technical_proposal';
+
+    const activeProfile = await this.resolveActiveProfile(personaNameQuery);
+    const resolvedTemplate = resolveDocumentTemplate(
+      (activeProfile as any)?.brandKit,
+      (activeProfile as any)?.documentTemplates,
+      docType,
+    );
+
+    let title = 'Document';
+    let subtitle = '';
+    let sections: Record<string, string | string[]> = {};
+
+    if (docType === 'technical_proposal') {
+      const job = await this.prisma.jobPost.findFirst({
+        where: { id: jobId, tenantId },
+        include: {
+          proposals: {
+            where: activeProfile ? { positioningProfileId: activeProfile.id } : undefined,
+            take: 1,
+          },
+        },
+      });
+      if (!job) throw new NotFoundException(`Job con ID ${jobId} no encontrado`);
+      const prop = job.proposals[0];
+      title = job.title;
+      subtitle = prop?.contactName ? `Prepared for ${prop.contactName}` : '';
+      sections = {
+        executive_summary: prop?.coverLetter35Words || '',
+        technical_solution: prop?.technicalProposalBody || '',
+        roadmap_milestones: prop?.mermaidDiagramCode || '',
+      };
+    } else {
+      const { result } = await this.resolveTailoredApplication(tenantId, jobId, lang, personaNameQuery);
+      if (docType === 'ats_cv') {
+        title = result.adaptedCv.profile.name;
+        subtitle = `${result.adaptedCv.profile.role} · ${result.adaptedCv.profile.email}`;
+        sections = {
+          summary: result.adaptedCv.summary.text,
+          skills_technical: result.adaptedCv.skills_technical.map((c) => `${c.category}: ${c.items.join(', ')}`),
+          experience: result.adaptedCv.experience.map(
+            (e) => `${e.title} — ${e.company} ${e.period}\n${e.description || ''}`,
+          ),
+          education: (result.adaptedCv.education || []).map((ed) => `${ed.degree} — ${ed.institution} (${ed.year})`),
+          languages: (result.adaptedCv.languages || []).map((l) => `${l.name}: ${l.level}`),
+        };
+      } else {
+        title = result.adaptedCv.profile.name;
+        subtitle = `${result.adaptedCv.profile.role} · ${result.detectedCompany}`;
+        sections = {
+          subject: result.coverLetter.subject,
+          salutation: result.coverLetter.salutation,
+          paragraphs: result.coverLetter.paragraphs,
+          valediction: `${result.coverLetter.valediction}\n${result.adaptedCv.profile.name}`,
+        };
+      }
+    }
+
+    const docxBuffer = await renderDocx({ title, subtitle, sections }, resolvedTemplate);
+    const cleanTitle = title.replace(/[^a-zA-Z0-9_-]/g, '_').substring(0, 40) || 'document';
+    const filename = `${cleanTitle}_${docType}_${lang}.docx`;
+
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Length': String(docxBuffer.length),
+    });
+    res.end(docxBuffer);
+  }
+
+  @Get('jobs/:id/versions')
+  async listDocumentVersions(
+    @Param('id') jobId: string,
+    @Query('docType') docTypeQuery: string,
+    @Query('lang') langQuery: string,
+    @Query('personaName') personaNameQuery: string,
+  ) {
+    if (!this.documentVersions) return { versions: [] };
+    const tenantId = this.tenantContext.getTenantId();
+    const activeProfile = await this.resolveActiveProfile(personaNameQuery);
+    if (!activeProfile) return { versions: [] };
+    const docType: PortableDocType =
+      docTypeQuery === 'ats_cv' || docTypeQuery === 'ats_letter' ? docTypeQuery : 'technical_proposal';
+    const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
+    const versions = await this.documentVersions.listVersions(
+      tenantId,
+      jobId,
+      activeProfile.id,
+      docType,
+      lang,
+    );
+    return { versions };
+  }
+
+  @Post('jobs/:id/versions')
+  async saveDocumentVersion(
+    @Param('id') jobId: string,
+    @Body()
+    body: {
+      docType?: PortableDocType;
+      lang?: 'en' | 'es';
+      personaName?: string;
+      title?: string;
+      sections?: Record<string, string>;
+    },
+  ) {
+    if (!this.documentVersions) {
+      throw new BadRequestException('DocumentVersionService no disponible');
+    }
+    const tenantId = this.tenantContext.getTenantId();
+    const activeProfile = await this.resolveActiveProfile(body?.personaName);
+    if (!activeProfile) throw new NotFoundException('Perfil activo no encontrado');
+
+    const docType: PortableDocType =
+      body?.docType === 'ats_cv' || body?.docType === 'ats_letter'
+        ? body.docType
+        : 'technical_proposal';
+    const lang = (body?.lang === 'es' ? 'es' : 'en') as 'en' | 'es';
+    const resolvedTemplate = resolveDocumentTemplate(
+      (activeProfile as any)?.brandKit,
+      (activeProfile as any)?.documentTemplates,
+      docType,
+    );
+
+    let pdfBuffer: Buffer | undefined;
+    if (docType === 'technical_proposal') {
+      pdfBuffer = await this.pdfService.generateTechnicalProposalPdf({
+        jobTitle: body?.title || 'Technical Proposal',
+        contactName: 'Hiring Team',
+        coverLetter35Words: body?.sections?.['executive_summary'] || '',
+        technicalProposalBody: body?.sections?.['technical_solution'] || '',
+        mermaidDiagramCode: body?.sections?.['roadmap_milestones'] || '',
+        resolvedTemplate,
+      });
+    }
+
+    const saved = await this.documentVersions.saveVersion({
+      tenantId,
+      jobPostId: jobId,
+      positioningProfileId: activeProfile.id,
+      docType,
+      lang,
+      title: body?.title || docType,
+      sections: body?.sections || {},
+      pdfBuffer,
+    });
+    return { success: true, version: saved };
+  }
+
+  /**
    * POST /api/scraping/synthesize-batch
    * Genera propuestas en lote para los empleos de alto fitScore (Highest Fit Score First).
    */
+  /**
+   * POST /api/scraping/upwork-job/import
+   * Extrae una vacante puntual de Upwork vía Apify por URL (~02...), la califica y la persiste como UPWORK.
+   */
+  @Post('upwork-job/import')
+  async importUpworkJobByUrl(@Body() body: { url?: string; personaName?: string }) {
+    const tenantId = this.tenantContext.getTenantId();
+    const jobId = extractUpworkNumericJobIdFromUrl(body?.url || '');
+    if (!jobId) {
+      throw new BadRequestException('URL de Upwork inválida. Debe contener un ID numérico (~02...).');
+    }
+
+    const res = await this.apifyService.runUpworkUpdateByIdsWithMeta([jobId], { maxTotalChargeUsd: 0.02 });
+    const rawItem = (res.items || []).find((it: any) => String(it?.upwork_job_id || it?.id || '').trim() === jobId && it?.type !== 'not found');
+    if (!rawItem) {
+      throw new NotFoundException('No se pudo obtener la vacante desde Upwork (no encontrada o acceso restringido).');
+    }
+
+    const normalized = this.apifyAdapter.normalizeRaw(rawItem);
+    const activeProfile = await this.resolveActiveProfile(body?.personaName);
+    const scrapeConfig = await this.prisma.scrapeConfig.findFirst({ where: { tenantId } });
+    const payloadWithMeta = { ...(normalized.rawPayload as any), _platform: 'UPWORK', _isPriority: true, companyName: normalized.companyName, applyUrl: normalized.jobUrl || body?.url, _lastObservedAt: new Date().toISOString() };
+
+    const jobPost = await this.prisma.jobPost.upsert({
+      where: { uq_tenant_external_job: { tenantId, externalUpworkId: jobId } },
+      create: {
+        tenant: { connect: { id: tenantId } }, externalUpworkId: jobId, title: normalized.title, description: normalized.description,
+        budgetType: normalized.budgetType, budgetFixed: normalized.budgetFixed, hourlyMin: normalized.hourlyMin, hourlyMax: normalized.hourlyMax,
+        clientCountry: normalized.clientCountry, clientRating: normalized.clientRating, clientTotalSpend: normalized.clientTotalSpend,
+        proposalsCount: normalized.proposalsCount ?? 0, proposalsCountKnown: normalized.proposalsCountKnown,
+        isPaymentVerified: normalized.isPaymentVerified, paymentVerificationKnown: normalized.paymentVerificationKnown,
+        jobUrl: normalized.jobUrl || body?.url, postedAt: normalized.postedAt || new Date(), postedAtKnown: normalized.postedAtKnown,
+        status: JobStatus.NEEDS_REVIEW, rawApifyPayload: payloadWithMeta,
+      },
+      update: { title: normalized.title, description: normalized.description, jobUrl: normalized.jobUrl || body?.url, rawApifyPayload: payloadWithMeta },
+    });
+
+    const evaluation = this.fitCalculator.calculate(buildFitCalculationInput({ job: jobPost, normalized, activeProfile, scrapeConfig }));
+    if (activeProfile) {
+      await this.prisma.fitEvaluation.upsert({
+        where: { uq_job_post_profile: { jobPostId: jobPost.id, positioningProfileId: activeProfile.id } },
+        create: {
+          jobPostId: jobPost.id, positioningProfileId: activeProfile.id, overallScore: evaluation.overallScore, fitTier: evaluation.fitTier as FitTier,
+          strategicLane: evaluation.strategicLane as StrategicLane, normalizedRole: evaluation.normalizedRole, skillScore: evaluation.skillScore,
+          aiFeasibilityScore: evaluation.aiFeasibilityScore, clientQualityScore: evaluation.clientQualityScore, recencyScore: evaluation.recencyScore,
+          isCapped: evaluation.isCapped, capReason: evaluation.capReason, summaryRationale: evaluation.summaryRationale,
+          detectedGaps: evaluation.detectedGaps, suggestedProofStory: evaluation.suggestedProofStory,
+        },
+        update: { overallScore: evaluation.overallScore, fitTier: evaluation.fitTier as FitTier, strategicLane: evaluation.strategicLane as StrategicLane, normalizedRole: evaluation.normalizedRole },
+      });
+      await this.prisma.proposal.upsert({
+        where: { uq_proposal_job_profile: { jobPostId: jobPost.id, positioningProfileId: activeProfile.id } },
+        create: { jobPostId: jobPost.id, positioningProfileId: activeProfile.id, contactName: normalized.companyName || 'Client', coverLetter35Words: '', technicalProposalBody: '', mermaidDiagramCode: '' },
+        update: {},
+      });
+    }
+
+    return { success: true, jobPost, evaluation, usageTotalUsd: res.usageTotalUsd };
+  }
+
   /**
    * POST /api/scraping/custom-job/analyze
    * Ingesta una vacante por URL o texto, calcula Fit/Gaps y genera el kit de postulación (CV ATS, Carta, Propuesta).
@@ -2174,6 +2413,11 @@ isActive: true,
       proofStoryCompany,
       proofStoryMetric,
       profileHeadline: activeProfile?.offerHeadline,
+      resolvedTemplate: resolveDocumentTemplate(
+        (activeProfile as any)?.brandKit,
+        (activeProfile as any)?.documentTemplates,
+        'technical_proposal',
+      ),
     });
 
     const sanitizedFilename = (job.title || 'Technical_Proposal')

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import { CvTailorService, BaseCvData, CoverLetterData } from './cv-tailor.service';
+import { resolveDocumentTemplate } from './document-studio/document-template';
 
 describe('CvTailorService - TDD Suite (Publications Parity)', () => {
   const service = new CvTailorService();
@@ -246,6 +247,51 @@ describe('CvTailorService - TDD Suite (Publications Parity)', () => {
     } finally {
       (service as any).geminiApiKey = prevKey;
     }
+  });
+
+  it('buildCvHtml_applies_brandKit_and_omits_disabled_sections_in_custom_order', () => {
+    const resolved = resolveDocumentTemplate(
+      { primaryColor: '#7C3AED', fontFamily: 'Georgia, serif', footerText: 'UX Studio Brand' },
+      {
+        ats_cv: [
+          { id: 'experience', title: 'Selected Case Studies', order: 1 },
+          { id: 'summary', order: 2 },
+          { id: 'languages', enabled: false },
+        ],
+      },
+      'ats_cv',
+    );
+
+    const html = (service as any).buildCvHtml(mockCvData, resolved);
+
+    assert.ok(html.includes('#7C3AED'), 'CV HTML should apply brandKit primaryColor');
+    assert.ok(html.includes('Georgia, serif'), 'CV HTML should apply brandKit fontFamily');
+    assert.ok(html.includes('UX Studio Brand'), 'CV HTML should render custom footerText');
+    assert.ok(
+      html.indexOf('Selected Case Studies') < html.indexOf('Professional Summary'),
+      'CV HTML should render sections in custom order',
+    );
+    assert.ok(!html.includes('Spanish:'), 'CV HTML should omit disabled languages section');
+  });
+
+  it('buildCoverLetterHtml_applies_brandKit_and_omits_disabled_sections', () => {
+    const resolved = resolveDocumentTemplate(
+      { primaryColor: '#7C3AED', fontFamily: 'Georgia, serif', footerText: 'UX Studio Brand' },
+      { ats_letter: [{ id: 'subject', enabled: false }] },
+      'ats_letter',
+    );
+
+    const html = (service as any).buildCoverLetterHtml(
+      mockCvData.profile,
+      mockCoverLetter,
+      'Acme Corp',
+      resolved,
+    );
+
+    assert.ok(html.includes('#7C3AED'), 'Cover Letter HTML should apply brandKit primaryColor');
+    assert.ok(html.includes('Georgia, serif'), 'Cover Letter HTML should apply brandKit fontFamily');
+    assert.ok(html.includes('UX Studio Brand'), 'Cover Letter HTML should render custom footerText');
+    assert.ok(!html.includes(mockCoverLetter.subject), 'Cover Letter HTML should omit disabled subject section');
   });
 });
 
