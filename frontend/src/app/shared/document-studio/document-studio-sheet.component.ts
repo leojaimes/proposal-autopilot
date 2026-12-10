@@ -23,6 +23,7 @@ export interface PortableSectionConfig {
   standalone: true,
   imports: [CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block mt-6' },
   template: `
     <div
       data-testid="white-paper-sheet"

@@ -207,4 +207,232 @@ describe('DispatchTerminalComponent.getClientBadge', () => {
     expect(isImporting.value).toBeFalse();
     expect(importError.value).toContain('URL de Upwork inválida');
   });
+
+  it('hydrates_job_page_studio_tab_and_lang_from_url_snapshot_without_overwriting_params_during_load', () => {
+    const navCalls: any[] = [];
+    const jobs = Array.from({ length: 20 }, (_, i) => ({
+      id: `job-${i + 1}`,
+      jobTitle: `Job ${i + 1}`,
+      fitScore: 80,
+      fitLabel: 'High',
+    }));
+
+    const mockCtx: any = {
+      hasHydratedFromUrl: false,
+      initialUrlParams: { job: 'job-17', doc: 'ats_letter', lang: 'es', preview: '1', ver: '2' },
+      pageSize: () => 15,
+      currentPage: { value: 1, set(v: number) { this.value = v; } },
+      tailoredApplicationLang: { value: 'en', set(v: string) { this.value = v; } },
+      activeDocumentTab: { value: 'technical', set(v: string) { this.value = v; } },
+      isDocumentStudioOpen: { value: false, set(v: boolean) { this.value = v; } },
+      activeDocumentVersion: { value: null as number | null, set(v: number | null) { this.value = v; } },
+      selectedJob: { value: null, set(v: any) { this.value = v; } },
+      selectJob(j: any) { this.selectedJob.set(j); },
+      openDocumentStudio(tab: string) {
+        this.activeDocumentTab.set(tab);
+        this.isDocumentStudioOpen.set(true);
+      },
+      previewPdf: () => {},
+      router: { navigate: (...args: any[]) => navCalls.push(args) },
+    };
+
+    // Before jobs arrive: must NOT hydrate or overwrite URL
+    (DispatchTerminalComponent.prototype as any).hydrateStateFromUrl.call(mockCtx, []);
+    expect(mockCtx.hasHydratedFromUrl).toBeFalse();
+    expect(navCalls.length).toBe(0);
+
+    // Once jobs arrive: restores job-17, page 2, lang es, tab ats_letter, ver 2
+    (DispatchTerminalComponent.prototype as any).hydrateStateFromUrl.call(mockCtx, jobs);
+    expect(mockCtx.hasHydratedFromUrl).toBeTrue();
+    expect(mockCtx.selectedJob.value?.id).toBe('job-17');
+    expect(mockCtx.currentPage.value).toBe(2);
+    expect(mockCtx.tailoredApplicationLang.value).toBe('es');
+    expect(mockCtx.isDocumentStudioOpen.value).toBeTrue();
+    expect(mockCtx.activeDocumentTab.value).toBe('ats_letter');
+    expect(mockCtx.activeDocumentVersion.value).toBe(2);
+  });
+
+  it('syncs_url_query_params_on_tab_lang_preview_and_close_studio', () => {
+    const navCalls: any[] = [];
+    const mockCtx: any = {
+      hasHydratedFromUrl: true,
+      route: {},
+      router: { navigate: (_cmds: any[], opts: any) => navCalls.push(opts) },
+      selectedJob: Object.assign(() => ({ id: 'job-42' }), { set: () => {} }),
+      isDocumentStudioOpen: Object.assign(() => true, { value: true, set(v: boolean) { this.value = v; } }),
+      activeDocumentTab: Object.assign(() => 'ats_cv', { value: 'ats_cv', set(v: string) { this.value = v; } }),
+      tailoredApplicationLang: Object.assign(() => 'es', { value: 'es', set(v: string) { this.value = v; } }),
+      pdfPreviewDocType: Object.assign(() => 'cv', { value: 'cv', set(v: any) { this.value = v; } }),
+      activeDocumentVersion: Object.assign(() => 3, { value: 3, set(v: any) { this.value = v; } }),
+      syncUrlQueryParams: (DispatchTerminalComponent.prototype as any).syncUrlQueryParams,
+      closeDocumentStudio: (DispatchTerminalComponent.prototype as any).closeDocumentStudio,
+    };
+    // Make signals reflect mutated .value
+    mockCtx.isDocumentStudioOpen = Object.assign(() => mockCtx.isDocumentStudioOpen.value, { value: true, set(v: boolean) { this.value = v; } });
+    mockCtx.activeDocumentTab = Object.assign(() => mockCtx.activeDocumentTab.value, { value: 'ats_cv', set(v: string) { this.value = v; } });
+
+    mockCtx.syncUrlQueryParams();
+    expect(navCalls[0].queryParams).toEqual({
+      job: 'job-42',
+      doc: 'ats_cv',
+      lang: 'es',
+      preview: '1',
+      ver: '3',
+    });
+    expect(navCalls[0].replaceUrl).toBeTrue();
+
+    mockCtx.closeDocumentStudio();
+    expect(navCalls[1].queryParams).toEqual({
+      job: 'job-42',
+      doc: null,
+      lang: null,
+      preview: null,
+      ver: null,
+    });
+  });
+
+  it('rehydrates_previously_rendered_ats_document_and_pdf_preview_after_reload', () => {
+    const tailorCalls: any[] = [];
+    const previewCalls: any[] = [];
+    sessionStorage.setItem('pa:rendered:job-8:es', '1');
+
+    const jobs = [{ id: 'job-8', jobTitle: 'UX Lead', fitScore: 88, fitLabel: 'High' }];
+    const mockCtx: any = {
+      hasHydratedFromUrl: false,
+      initialUrlParams: { job: 'job-8', doc: 'ats_cv', lang: 'es', preview: '1' },
+      pageSize: () => 15,
+      currentPage: { set: () => {} },
+      tailoredApplicationLang: Object.assign(() => 'es', { set: () => {} }),
+      activeDocumentTab: Object.assign(() => 'ats_cv', { set: () => {} }),
+      isDocumentStudioOpen: Object.assign(() => true, { set: () => {} }),
+      activeDocumentVersion: Object.assign(() => null, { set: () => {} }),
+      selectedJob: Object.assign(() => jobs[0], { set: () => {} }),
+      selectJob: () => {},
+      openDocumentStudio: () => {},
+      tailorApplication: (job: any, forceRefresh?: boolean) => tailorCalls.push({ id: job.id, forceRefresh }),
+      previewPdf: (job: any, docType: string) => previewCalls.push({ id: job.id, docType }),
+      restoreLiveSheetDraft: () => {},
+      router: { navigate: () => {} },
+    };
+
+    try {
+      (DispatchTerminalComponent.prototype as any).hydrateStateFromUrl.call(mockCtx, jobs);
+      expect(tailorCalls).toEqual([{ id: 'job-8', forceRefresh: false }]);
+      expect(previewCalls).toEqual([{ id: 'job-8', docType: 'cv' }]);
+    } finally {
+      sessionStorage.removeItem('pa:rendered:job-8:es');
+    }
+  });
+
+  it('persists_and_restores_unsaved_live_sheet_draft_across_reload', () => {
+    sessionStorage.removeItem('pa:draft:job-9:technical:en');
+    let currentJob: any = { id: 'job-9', jobTitle: 'Designer', technicalProposal: 'Original body' };
+    const selectedJobSig = Object.assign(() => currentJob, {
+      set: (v: any) => { currentJob = v; },
+      update: (fn: (j: any) => any) => { currentJob = fn(currentJob); },
+    });
+
+    const mockCtx: any = {
+      selectedJob: selectedJobSig,
+      activeDocumentTab: () => 'technical',
+      tailoredApplicationLang: () => 'en',
+      saveLiveSheetDraft: (DispatchTerminalComponent.prototype as any).saveLiveSheetDraft,
+      restoreLiveSheetDraft: (DispatchTerminalComponent.prototype as any).restoreLiveSheetDraft,
+    };
+
+    (DispatchTerminalComponent.prototype as any).onSheetSectionChange.call(mockCtx, {
+      sectionId: 'technical_solution',
+      value: 'Edited live draft before F5',
+    });
+    expect(sessionStorage.getItem('pa:draft:job-9:technical:en')).toContain('Edited live draft before F5');
+
+    // Simulate reload: reset in-memory job back to original and restore draft
+    currentJob = { id: 'job-9', jobTitle: 'Designer', technicalProposal: 'Original body' };
+    mockCtx.restoreLiveSheetDraft(currentJob, 'technical', 'en');
+    expect(currentJob.technicalProposal).toBe('Edited live draft before F5');
+
+    sessionStorage.removeItem('pa:draft:job-9:technical:en');
+  });
+
+  it('saves_and_restores_scroll_position_for_document_studio_and_job_list', () => {
+    const studioKey = 'pa:scroll:studio:job-10:technical';
+    const listKey = 'pa:scroll:list';
+    sessionStorage.removeItem(studioKey);
+    sessionStorage.removeItem(listKey);
+
+    const mockCtx: any = {
+      selectedJob: () => ({ id: 'job-10' }),
+      activeDocumentTab: () => 'technical',
+      getScrollStorageKey: (DispatchTerminalComponent.prototype as any).getScrollStorageKey,
+    };
+
+    const studioEl: any = { scrollTop: 420, scrollHeight: 1600, clientHeight: 700 };
+    const listEl: any = { scrollTop: 310, scrollHeight: 1400, clientHeight: 600 };
+
+    (DispatchTerminalComponent.prototype as any).onContainerScroll.call(mockCtx, 'studio', studioEl);
+    (DispatchTerminalComponent.prototype as any).onContainerScroll.call(mockCtx, 'list', listEl);
+
+    expect(sessionStorage.getItem(studioKey)).toBe('420');
+    expect(sessionStorage.getItem(listKey)).toBe('310');
+
+    studioEl.scrollTop = 0;
+    listEl.scrollTop = 0;
+    (DispatchTerminalComponent.prototype as any).applySavedScroll.call(mockCtx, 'studio', studioEl);
+    (DispatchTerminalComponent.prototype as any).applySavedScroll.call(mockCtx, 'list', listEl);
+
+    expect(studioEl.scrollTop).toBe(420);
+    expect(listEl.scrollTop).toBe(310);
+
+    sessionStorage.removeItem(studioKey);
+    sessionStorage.removeItem(listKey);
+  });
+
+  it('loadDocumentVersions_applies_url_version_content_and_previews_pdf_from_r2_on_reload', () => {
+    const fetchedVersionCalls: any[] = [];
+    let currentJob: any = { id: 'job-55', jobTitle: 'UX Architect', technicalProposal: 'Old text' };
+    const selectedJobSig = Object.assign(() => currentJob, {
+      set: (v: any) => { currentJob = v; },
+      update: (fn: (j: any) => any) => { currentJob = fn(currentJob); },
+    });
+
+    const mockCtx: any = {
+      selectedJob: selectedJobSig,
+      activeDocumentTab: () => 'technical',
+      tailoredApplicationLang: () => 'en',
+      activeDocumentVersion: Object.assign(() => 2, { value: 2 as number | null, set(v: number | null) { this.value = v; } }),
+      documentVersions: Object.assign(() => [], { value: [] as any[], set(v: any[]) { this.value = v; } }),
+      pdfPreviewDocType: Object.assign(() => 'technical', { value: 'technical' as any, set(v: any) { this.value = v; } }),
+      isLoadingPdfPreview: Object.assign(() => false, { set: () => {} }),
+      pdfPreviewUrl: { set: () => {} },
+      sanitizer: { bypassSecurityTrustResourceUrl: (u: string) => u },
+      rawPdfPreviewObjectUrl: null,
+      getTemplateKeyForTab: () => 'technical_proposal',
+      syncUrlQueryParams: () => {},
+      onSheetSectionChange: (DispatchTerminalComponent.prototype as any).onSheetSectionChange,
+      saveLiveSheetDraft: () => {},
+      onVersionSelect: (DispatchTerminalComponent.prototype as any).onVersionSelect,
+      previewPdf: (DispatchTerminalComponent.prototype as any).previewPdf,
+      report: {
+        listDocumentVersions: () => ({
+          subscribe: ({ next }: any) =>
+            next({
+              versions: [
+                { id: 'v2', version: 2, sectionsJson: { technical_solution: 'Saved R2 v2 content' } },
+                { id: 'v1', version: 1, sectionsJson: { technical_solution: 'Saved R2 v1 content' } },
+              ],
+            }),
+        }),
+        fetchVersionPdfBlob: (jobId: string, version: number, docType: string, lang: string) => {
+          fetchedVersionCalls.push({ jobId, version, docType, lang });
+          return { subscribe: ({ next }: any) => next(new Blob(['%PDF-R2'], { type: 'application/pdf' })) };
+        },
+      },
+    };
+
+    (DispatchTerminalComponent.prototype as any).loadDocumentVersions.call(mockCtx);
+    expect(currentJob.technicalProposal).toBe('Saved R2 v2 content');
+    expect(fetchedVersionCalls).toEqual([
+      { jobId: 'job-55', version: 2, docType: 'technical_proposal', lang: 'en' },
+    ]);
+  });
 });

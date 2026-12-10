@@ -1918,6 +1918,118 @@ isActive: true,
     return { versions };
   }
 
+  private async renderVersionPdfBuffer(
+    tenantId: string,
+    jobId: string,
+    docType: PortableDocType,
+    lang: 'en' | 'es',
+    personaName: string | undefined,
+    activeProfile: any,
+    title?: string,
+    sections?: Record<string, string>,
+  ): Promise<Buffer> {
+    const resolvedTemplate = resolveDocumentTemplate(
+      activeProfile?.brandKit,
+      activeProfile?.documentTemplates,
+      docType,
+    );
+
+    if (docType === 'technical_proposal') {
+      return this.pdfService.generateTechnicalProposalPdf({
+        jobTitle: title || 'Technical Proposal',
+        contactName: 'Hiring Team',
+        coverLetter35Words: sections?.['executive_summary'] || '',
+        technicalProposalBody: sections?.['technical_solution'] || '',
+        mermaidDiagramCode: sections?.['roadmap_milestones'] || '',
+        resolvedTemplate,
+      });
+    }
+
+    const { result } = await this.resolveTailoredApplication(tenantId, jobId, lang, personaName);
+    if (docType === 'ats_cv') {
+      return this.cvTailor.generateCvPdf(result.adaptedCv, resolvedTemplate);
+    }
+    const coverLetter = sections?.['paragraphs']
+      ? {
+          ...result.coverLetter,
+          paragraphs: String(sections['paragraphs']).split(/\n{2,}/).filter(Boolean),
+        }
+      : result.coverLetter;
+    return this.cvTailor.generateCoverLetterPdf(
+      result.adaptedCv.profile,
+      coverLetter,
+      result.detectedCompany,
+      resolvedTemplate,
+    );
+  }
+
+  @Get('jobs/:id/versions/:version/pdf')
+  async getDocumentVersionPdf(
+    @Param('id') jobId: string,
+    @Param('version') versionParam: string,
+    @Query('docType') docTypeQuery: string,
+    @Query('lang') langQuery: string,
+    @Query('personaName') personaNameQuery: string,
+    @Res() res: Response,
+  ) {
+    if (!this.documentVersions) {
+      throw new BadRequestException('DocumentVersionService no disponible');
+    }
+    const version = Number(versionParam);
+    if (!Number.isFinite(version) || version < 1) {
+      throw new BadRequestException('Versión inválida');
+    }
+    const tenantId = this.tenantContext.getTenantId();
+    const activeProfile = await this.resolveActiveProfile(personaNameQuery);
+    if (!activeProfile) throw new NotFoundException('Perfil activo no encontrado');
+
+    const docType: PortableDocType =
+      docTypeQuery === 'ats_cv' || docTypeQuery === 'ats_letter' ? docTypeQuery : 'technical_proposal';
+    const lang = (langQuery === 'es' ? 'es' : 'en') as 'en' | 'es';
+
+    const hit = await this.documentVersions.getOrBackfillVersionPdf({
+      tenantId,
+      jobPostId: jobId,
+      positioningProfileId: activeProfile.id,
+      docType,
+      lang,
+      version,
+      renderFallback: async () => {
+        const list = await this.documentVersions!.listVersions(
+          tenantId,
+          jobId,
+          activeProfile.id,
+          docType,
+          lang,
+        );
+        const rec = list.find((v: any) => v.version === version);
+        return this.renderVersionPdfBuffer(
+          tenantId,
+          jobId,
+          docType,
+          lang,
+          personaNameQuery,
+          activeProfile,
+          rec?.title,
+          (rec?.sectionsJson || {}) as Record<string, string>,
+        );
+      },
+    });
+
+    if (!hit) {
+      throw new NotFoundException(`Versión v${version} no encontrada`);
+    }
+
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${docType}_v${version}_${lang}.pdf"`,
+      'Content-Length': String(hit.buffer.length),
+      'Cache-Control': 'private, max-age=300',
+      'X-Cache': hit.cacheStatus,
+    });
+    res.end(hit.buffer);
+  }
+
   @Post('jobs/:id/versions')
   async saveDocumentVersion(
     @Param('id') jobId: string,
@@ -1942,23 +2054,17 @@ isActive: true,
         ? body.docType
         : 'technical_proposal';
     const lang = (body?.lang === 'es' ? 'es' : 'en') as 'en' | 'es';
-    const resolvedTemplate = resolveDocumentTemplate(
-      (activeProfile as any)?.brandKit,
-      (activeProfile as any)?.documentTemplates,
-      docType,
-    );
 
-    let pdfBuffer: Buffer | undefined;
-    if (docType === 'technical_proposal') {
-      pdfBuffer = await this.pdfService.generateTechnicalProposalPdf({
-        jobTitle: body?.title || 'Technical Proposal',
-        contactName: 'Hiring Team',
-        coverLetter35Words: body?.sections?.['executive_summary'] || '',
-        technicalProposalBody: body?.sections?.['technical_solution'] || '',
-        mermaidDiagramCode: body?.sections?.['roadmap_milestones'] || '',
-        resolvedTemplate,
-      });
-    }
+    const pdfBuffer = await this.renderVersionPdfBuffer(
+      tenantId,
+      jobId,
+      docType,
+      lang,
+      body?.personaName,
+      activeProfile,
+      body?.title,
+      body?.sections,
+    );
 
     const saved = await this.documentVersions.saveVersion({
       tenantId,

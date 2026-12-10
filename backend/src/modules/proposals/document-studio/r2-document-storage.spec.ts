@@ -87,4 +87,119 @@ describe('R2 Document Storage & Taxonomic Versioning (Story 5)', () => {
     assert.deepEqual(hit?.buffer, expectedPdf);
     assert.equal(hit?.record.version, 2);
   });
+
+  it('saveDocumentVersion_generates_and_uploads_pdf_to_r2_for_all_docTypes_including_ats_cv_and_letter', async () => {
+    const uploadedKeys: string[] = [];
+    let versionSeq = 0;
+    const prismaMock: any = {
+      documentVersion: {
+        findFirst: async () => (versionSeq ? { version: versionSeq } : null),
+        create: async ({ data }: any) => {
+          versionSeq += 1;
+          return { id: `ver-${versionSeq}`, ...data };
+        },
+      },
+    };
+    const r2Mock: any = {
+      isConfigured: () => true,
+      putBuffer: async (key: string) => {
+        uploadedKeys.push(key);
+      },
+    };
+
+    const service = new DocumentVersionService(prismaMock, r2Mock);
+    for (const docType of ['technical_proposal', 'ats_cv', 'ats_letter'] as const) {
+      const saved = await service.saveVersion({
+        tenantId: 't1',
+        jobPostId: 'j1',
+        positioningProfileId: 'p1',
+        docType,
+        lang: 'es',
+        title: 'Doc',
+        sections: { summary: 'Test' },
+        pdfBuffer: Buffer.from(`%PDF-${docType}`),
+      });
+      assert.ok(saved.r2PdfKey?.endsWith(`/${docType}/v${saved.version}_es.pdf`));
+    }
+    assert.equal(uploadedKeys.length, 3);
+  });
+
+  it('getVersionPdf_returns_r2_buffer_with_cache_hit_and_backfills_r2_on_cache_miss', async () => {
+    const cachedBuf = Buffer.from('%PDF-HIT');
+    const renderedBuf = Buffer.from('%PDF-BACKFILL');
+    let fallbackCalls = 0;
+    let putKey = '';
+    let updatedR2Key = '';
+
+    // 1. HIT case: exists in R2, must NOT invoke renderFallback
+    const hitService = new DocumentVersionService(
+      {
+        documentVersion: {
+          findFirst: async () => ({
+            id: 'v1',
+            version: 1,
+            r2PdfKey: 'proposal-autopilot/tenants/t1/jobs/j1/p1/ats_cv/v1_en.pdf',
+          }),
+        },
+      } as any,
+      {
+        isConfigured: () => true,
+        getBuffer: async () => cachedBuf,
+      } as any,
+    );
+
+    const hitRes = await (hitService as any).getOrBackfillVersionPdf({
+      tenantId: 't1',
+      jobPostId: 'j1',
+      positioningProfileId: 'p1',
+      docType: 'ats_cv',
+      lang: 'en',
+      version: 1,
+      renderFallback: async () => {
+        fallbackCalls += 1;
+        return renderedBuf;
+      },
+    });
+    assert.equal(hitRes?.cacheStatus, 'HIT');
+    assert.deepEqual(hitRes?.buffer, cachedBuf);
+    assert.equal(fallbackCalls, 0, 'Must not call Gotenberg when R2 has the PDF');
+
+    // 2. MISS case: missing in R2, calls renderFallback and backfills R2 + DB
+    const missService = new DocumentVersionService(
+      {
+        documentVersion: {
+          findFirst: async () => ({ id: 'v2', version: 2, r2PdfKey: null }),
+          update: async ({ data }: any) => {
+            updatedR2Key = data.r2PdfKey;
+            return {};
+          },
+        },
+      } as any,
+      {
+        isConfigured: () => true,
+        getBuffer: async () => null,
+        putBuffer: async (key: string) => {
+          putKey = key;
+        },
+      } as any,
+    );
+
+    const missRes = await (missService as any).getOrBackfillVersionPdf({
+      tenantId: 't1',
+      jobPostId: 'j1',
+      positioningProfileId: 'p1',
+      docType: 'ats_cv',
+      lang: 'en',
+      version: 2,
+      renderFallback: async () => {
+        fallbackCalls += 1;
+        return renderedBuf;
+      },
+    });
+    assert.equal(missRes?.cacheStatus, 'MISS');
+    assert.deepEqual(missRes?.buffer, renderedBuf);
+    assert.equal(fallbackCalls, 1);
+    assert.equal(putKey, 'proposal-autopilot/tenants/t1/jobs/j1/p1/ats_cv/v2_en.pdf');
+    assert.equal(updatedR2Key, putKey);
+  });
 });

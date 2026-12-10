@@ -1,7 +1,8 @@
-import { Component, ChangeDetectionStrategy, inject, signal, computed, effect, HostListener, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, signal, computed, effect, HostListener, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ReportService } from '../../core/services/report.service';
 import { PipelineStateService } from '../../core/services/pipeline-state.service';
 import { JobReportItem } from '../../core/models/pipeline.model';
@@ -39,6 +40,24 @@ import {
 } from '../../shared/document-studio/document-studio-sheet.component';
 import { JobCardSkeletonComponent } from './job-card-skeleton.component';
 import { I18nPipe } from '../../core/pipes/i18n.pipe';
+
+function splitTechnicalProposalSections(markdown: string): { executiveSummary: string; technicalSolution: string } {
+  const raw = (markdown || '').trim();
+  if (!raw) return { executiveSummary: '', technicalSolution: '' };
+  const execMatch = raw.match(/(?:^|\n)##\s*(?:\d+\.\s*)?Executive Summary[^\n]*\n+([\s\S]*?)(?=\n##\s+|$)/i);
+  if (!execMatch) return { executiveSummary: '', technicalSolution: raw };
+  const executiveSummary = (execMatch[1] || '').trim();
+  const afterExec = raw.slice((execMatch.index ?? 0) + execMatch[0].length).trim();
+  const beforeExec = raw.slice(0, execMatch.index ?? 0).replace(/^#\s+[^\n]*\n*/i, '').trim();
+  return { executiveSummary, technicalSolution: [beforeExec, afterExec].filter(Boolean).join('\n\n').trim() };
+}
+
+function combineTechnicalProposalSections(executiveSummary: string, technicalSolution: string): string {
+  const exec = (executiveSummary || '').trim();
+  const tech = (technicalSolution || '').trim();
+  if (!exec) return tech;
+  return `## 1. Executive Summary\n\n${exec}${tech ? '\n\n' + tech : ''}`.trim();
+}
 
 @Component({
   selector: 'app-dispatch-terminal',
@@ -84,6 +103,12 @@ import { I18nPipe } from '../../core/pipes/i18n.pipe';
 export class DispatchTerminalComponent {
   public readonly report = inject(ReportService);
   public readonly pipeline = inject(PipelineStateService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  @ViewChild('jobListScroll') private jobListScrollRef?: ElementRef<HTMLElement>;
+  @ViewChild('studioScroll') private studioScrollRef?: ElementRef<HTMLElement>;
+  public readonly initialUrlParams: Record<string, string> = { ...(this.route.snapshot?.queryParams || {}) };
+  public hasHydratedFromUrl = false;
 
   public readonly selectedTier = signal<'ALL' | 'High' | 'Low'>('ALL'); // Feed activo completo por defecto ordenado por score
   public readonly searchTerm = signal<string>('');
@@ -221,9 +246,13 @@ export class DispatchTerminalComponent {
       }
     });
 
-    // Reactive auto-select: whenever filteredJobs() updates, ensure the top job is selected
+    // Reactive auto-select & URL hydration: wait for jobs before hydrating URL state
     effect(() => {
       const jobs = this.filteredJobs();
+      if (!this.hasHydratedFromUrl) {
+        this.hydrateStateFromUrl(jobs);
+        return;
+      }
       const current = this.selectedJob();
       if (jobs.length > 0 && (!current || !jobs.some(j => j.id === current.id))) {
         this.selectJob(jobs[0]);
@@ -454,10 +483,82 @@ export class DispatchTerminalComponent {
     this.activeDocumentTab.set(tab);
     this.isDocumentStudioOpen.set(true);
     this.loadDocumentVersions?.();
+    this.syncUrlQueryParams?.();
+  }
+
+  public switchDocumentTab(tab: 'job_description' | 'technical' | 'ats_cv' | 'ats_letter' | 'roadmap'): void {
+    this.activeDocumentTab.set(tab);
+    this.loadDocumentVersions?.();
+    this.syncUrlQueryParams?.();
   }
 
   public closeDocumentStudio(): void {
     this.isDocumentStudioOpen.set(false);
+    this.syncUrlQueryParams?.();
+  }
+
+  public hydrateStateFromUrl(jobs: JobReportItem[]): void {
+    if (this.hasHydratedFromUrl || !jobs || jobs.length === 0) return;
+
+    const p = this.initialUrlParams || {};
+    const validTabs = new Set(['job_description', 'technical', 'ats_cv', 'ats_letter', 'roadmap']);
+    const targetIdx = p['job'] ? jobs.findIndex((j) => j.id === p['job']) : -1;
+    const chosenIdx = targetIdx >= 0 ? targetIdx : 0;
+    const chosenJob = jobs[chosenIdx];
+
+    const pageSize = Math.max(1, this.pageSize());
+    this.currentPage.set(Math.floor(chosenIdx / pageSize) + 1);
+    this.selectJob(chosenJob);
+
+    if (p['lang'] === 'es' || p['lang'] === 'en') {
+      this.tailoredApplicationLang.set(p['lang']);
+    }
+
+    if (targetIdx >= 0 && p['doc'] && validTabs.has(p['doc'])) {
+      const tab = p['doc'] as 'job_description' | 'technical' | 'ats_cv' | 'ats_letter' | 'roadmap';
+      const lang = (p['lang'] === 'es' ? 'es' : 'en') as 'en' | 'es';
+      this.openDocumentStudio(tab);
+      const parsedVer = p['ver'] ? Number(p['ver']) : NaN;
+      if (Number.isFinite(parsedVer) && parsedVer > 0) {
+        this.activeDocumentVersion.set(parsedVer);
+      }
+      this.restoreLiveSheetDraft?.(chosenJob, tab, lang);
+      if ((tab === 'ats_cv' || tab === 'ats_letter') && !chosenJob.tailoredCoverLetter) {
+        try {
+          if (sessionStorage.getItem(`pa:rendered:${chosenJob.id}:${lang}`) === '1') {
+            this.tailorApplication(chosenJob, false);
+          }
+        } catch {}
+      }
+      if (p['preview'] === '1') {
+        if (tab === 'technical') this.previewPdf(chosenJob, 'technical');
+        if (tab === 'ats_cv') this.previewPdf(chosenJob, 'cv');
+        if (tab === 'ats_letter') this.previewPdf(chosenJob, 'cover_letter');
+      }
+    }
+
+    this.hasHydratedFromUrl = true;
+    this.syncUrlQueryParams?.();
+    this.scheduleScrollRestore?.();
+  }
+
+  public syncUrlQueryParams(): void {
+    if (!this.hasHydratedFromUrl || !this.router) return;
+    const open = this.isDocumentStudioOpen();
+    const ver = this.activeDocumentVersion?.();
+    const queryParams = {
+      job: this.selectedJob()?.id || null,
+      doc: open ? this.activeDocumentTab() : null,
+      lang: open ? this.tailoredApplicationLang() : null,
+      preview: open && this.pdfPreviewDocType?.() ? '1' : null,
+      ver: open && ver ? String(ver) : null,
+    };
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   public toggleFactorDetails(): void {
@@ -587,11 +688,17 @@ export class DispatchTerminalComponent {
   }
 
   public selectJob(job: JobReportItem): void {
+    const prevId = this.selectedJob()?.id;
     this.selectedJob.set(job);
     const initialKey = job.suggestedProofStory && job.suggestedProofStory !== 'NONE'
       ? job.suggestedProofStory
       : (this.report.proofStories()[0]?.keyCode || 'PEPPER_AI');
     this.selectedProofStoryKey.set(initialKey);
+    if (prevId && prevId !== job.id) {
+      this.closePdfPreview?.();
+      this.activeDocumentVersion?.set(null);
+      this.syncUrlQueryParams?.();
+    }
   }
 
   public copyLetter(job: JobReportItem): void {
@@ -685,12 +792,22 @@ export class DispatchTerminalComponent {
     if (!job || !job.id || this.isLoadingPdfPreview()) return;
     this.isLoadingPdfPreview.set(true);
     this.pdfPreviewDocType.set(docType);
+    this.syncUrlQueryParams?.();
 
-    const obs = docType === 'technical'
-      ? this.report.fetchTechnicalProposalPdfBlob(job.id)
-      : docType === 'cv'
-        ? this.report.fetchCvPdfBlob(job.id, this.tailoredApplicationLang())
-        : this.report.fetchCoverLetterPdfBlob(job.id, this.tailoredApplicationLang());
+    const activeVer = this.activeDocumentVersion?.();
+    const templateDocType: 'technical_proposal' | 'ats_cv' | 'ats_letter' =
+      docType === 'technical'
+        ? 'technical_proposal'
+        : docType === 'cv'
+          ? 'ats_cv'
+          : 'ats_letter';
+    const obs = activeVer && activeVer > 0 && typeof this.report.fetchVersionPdfBlob === 'function'
+      ? this.report.fetchVersionPdfBlob(job.id, activeVer, templateDocType, this.tailoredApplicationLang())
+      : docType === 'technical'
+        ? this.report.fetchTechnicalProposalPdfBlob(job.id)
+        : docType === 'cv'
+          ? this.report.fetchCvPdfBlob(job.id, this.tailoredApplicationLang())
+          : this.report.fetchCoverLetterPdfBlob(job.id, this.tailoredApplicationLang());
 
     obs.subscribe({
       next: (blob) => {
@@ -698,7 +815,9 @@ export class DispatchTerminalComponent {
           window.URL.revokeObjectURL(this.rawPdfPreviewObjectUrl);
         }
         this.rawPdfPreviewObjectUrl = window.URL.createObjectURL(blob);
-        this.pdfPreviewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.rawPdfPreviewObjectUrl));
+        this.pdfPreviewUrl.set(
+          this.sanitizer.bypassSecurityTrustResourceUrl(`${this.rawPdfPreviewObjectUrl}#zoom=100&navpanes=0`),
+        );
         this.isLoadingPdfPreview.set(false);
       },
       error: (err) => {
@@ -719,18 +838,23 @@ export class DispatchTerminalComponent {
 
   public setTailoredLang(lang: 'en' | 'es'): void {
     this.tailoredApplicationLang.set(lang);
+    this.syncUrlQueryParams?.();
   }
 
-  public tailorApplication(job: JobReportItem): void {
+  public tailorApplication(job: JobReportItem, forceRefreshOverride?: boolean): void {
     if (!job || !job.id || this.isTailoringApplication()) return;
     this.isTailoringApplication.set(true);
 
-    const forceRefresh = Boolean(job.tailoredCoverLetter);
-    this.report.tailorApplication(job.id, this.tailoredApplicationLang(), forceRefresh).subscribe({
+    const lang = this.tailoredApplicationLang();
+    const forceRefresh = forceRefreshOverride !== undefined ? forceRefreshOverride : Boolean(job.tailoredCoverLetter);
+    this.report.tailorApplication(job.id, lang, forceRefresh).subscribe({
       next: (res) => {
         this.isTailoringApplication.set(false);
-        if (res.success) {
+        if (res.success && this.selectedJob()?.id === job.id) {
           const letterText = res.coverLetter?.paragraphs?.join('\n\n') || '';
+          try {
+            sessionStorage.setItem(`pa:rendered:${job.id}:${lang}`, '1');
+          } catch {}
           this.selectedJob.update(j => j ? {
             ...j,
             tailoredCoverLetter: letterText,
@@ -837,31 +961,108 @@ export class DispatchTerminalComponent {
         valediction: 'Sincerely,',
       };
     }
+    const { executiveSummary, technicalSolution } = splitTechnicalProposalSections(job.technicalProposal || '');
     return {
-      executive_summary: job.coverLetter || '',
-      technical_solution: job.technicalProposal || '',
+      executive_summary: executiveSummary,
+      technical_solution: technicalSolution,
       roadmap_milestones: job.mermaidCode || '',
     };
   }
 
   public onSheetSectionChange(event: { sectionId: string; value: string }): void {
     const tab = this.activeDocumentTab();
+    const lang = this.tailoredApplicationLang?.() || 'en';
     this.selectedJob.update((j) => {
       if (!j) return null;
+      this.saveLiveSheetDraft?.(j.id, tab, lang, event.sectionId, event.value);
       if (tab === 'ats_letter' && event.sectionId === 'paragraphs') {
         return { ...j, tailoredCoverLetter: event.value };
       }
       if (event.sectionId === 'technical_solution') {
-        return { ...j, technicalProposal: event.value };
+        const { executiveSummary } = splitTechnicalProposalSections(j.technicalProposal || '');
+        return { ...j, technicalProposal: combineTechnicalProposalSections(executiveSummary, event.value) };
       }
       if (event.sectionId === 'executive_summary') {
-        return { ...j, coverLetter: event.value };
+        const { technicalSolution } = splitTechnicalProposalSections(j.technicalProposal || '');
+        return { ...j, technicalProposal: combineTechnicalProposalSections(event.value, technicalSolution) };
       }
       if (event.sectionId === 'roadmap_milestones') {
         return { ...j, mermaidCode: event.value };
       }
       return j;
     });
+  }
+
+  public getScrollStorageKey(area: 'list' | 'studio'): string {
+    if (area === 'list') return 'pa:scroll:list';
+    const jobId = this.selectedJob()?.id || 'none';
+    const tab = this.activeDocumentTab();
+    return `pa:scroll:studio:${jobId}:${tab}`;
+  }
+
+  public onContainerScroll(area: 'list' | 'studio', el: HTMLElement | null): void {
+    if (!el) return;
+    try {
+      sessionStorage.setItem(this.getScrollStorageKey(area), String(Math.round(el.scrollTop)));
+    } catch {}
+  }
+
+  public applySavedScroll(area: 'list' | 'studio', el: HTMLElement | null): boolean {
+    if (!el) return false;
+    try {
+      const raw = sessionStorage.getItem(this.getScrollStorageKey(area));
+      if (!raw) return true;
+      const target = Number(raw);
+      if (!Number.isFinite(target) || target <= 0) return true;
+      if (el.scrollHeight <= el.clientHeight) return false;
+      el.scrollTop = target;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  public scheduleScrollRestore(attempt = 0): void {
+    if (typeof requestAnimationFrame === 'undefined') return;
+    requestAnimationFrame(() => {
+      const listOk = this.applySavedScroll('list', this.jobListScrollRef?.nativeElement || null);
+      const studioOk = !this.isDocumentStudioOpen() ||
+        this.applySavedScroll('studio', this.studioScrollRef?.nativeElement || null);
+      if ((!listOk || !studioOk) && attempt < 12) {
+        setTimeout(() => this.scheduleScrollRestore(attempt + 1), 150);
+      }
+    });
+  }
+
+  public saveLiveSheetDraft(jobId: string, tab: string, lang: string, sectionId: string, value: string): void {
+    try {
+      const key = `pa:draft:${jobId}:${tab}:${lang}`;
+      const existing = JSON.parse(sessionStorage.getItem(key) || '{}');
+      existing[sectionId] = value;
+      sessionStorage.setItem(key, JSON.stringify(existing));
+    } catch {}
+  }
+
+  public restoreLiveSheetDraft(job: any, tab: string, lang: string): void {
+    if (!job?.id) return;
+    try {
+      const raw = sessionStorage.getItem(`pa:draft:${job.id}:${tab}:${lang}`);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as Record<string, string>;
+      if (tab === 'ats_letter' && typeof draft['paragraphs'] === 'string') {
+        job.tailoredCoverLetter = draft['paragraphs'];
+      }
+      if (typeof draft['technical_solution'] === 'string' || typeof draft['executive_summary'] === 'string') {
+        const current = splitTechnicalProposalSections(job.technicalProposal || '');
+        const nextExec = typeof draft['executive_summary'] === 'string' ? draft['executive_summary'] : current.executiveSummary;
+        const nextTech = typeof draft['technical_solution'] === 'string' ? draft['technical_solution'] : current.technicalSolution;
+        job.technicalProposal = combineTechnicalProposalSections(nextExec, nextTech);
+      }
+      if (typeof draft['roadmap_milestones'] === 'string') {
+        job.mermaidCode = draft['roadmap_milestones'];
+      }
+      this.selectedJob?.set({ ...job });
+    } catch {}
   }
 
   public onSheetAiInstruction(event: { instruction: string; sectionContents: Record<string, string> }): void {
@@ -925,11 +1126,20 @@ export class DispatchTerminalComponent {
     const job = this.selectedJob();
     if (!job?.id) return;
     const docType = this.getTemplateKeyForTab();
+    const requestedVer = this.activeDocumentVersion();
     this.report.listDocumentVersions(job.id, docType, this.tailoredApplicationLang()).subscribe({
       next: (res) => {
         const list = res?.versions || [];
         this.documentVersions.set(list);
-        this.activeDocumentVersion.set(list[0]?.version ?? null);
+        const targetVer =
+          (requestedVer ? list.find((v) => v.version === requestedVer) : null) ||
+          list[0] ||
+          null;
+        if (targetVer && (requestedVer || this.hasHydratedFromUrl)) {
+          this.onVersionSelect(targetVer);
+        } else {
+          this.activeDocumentVersion.set(targetVer?.version ?? null);
+        }
       },
       error: () => this.documentVersions.set([]),
     });
@@ -937,9 +1147,15 @@ export class DispatchTerminalComponent {
 
   public onVersionSelect(ver: { id: string; version: number; sectionsJson?: Record<string, string> }): void {
     this.activeDocumentVersion.set(ver.version);
+    this.syncUrlQueryParams?.();
     const sec = ver.sectionsJson || {};
     for (const [sectionId, value] of Object.entries(sec)) {
-      this.onSheetSectionChange({ sectionId, value });
+      this.onSheetSectionChange?.({ sectionId, value });
+    }
+    const job = this.selectedJob?.();
+    const previewDoc = this.pdfPreviewDocType?.();
+    if (job?.id && previewDoc) {
+      this.previewPdf(job, previewDoc);
     }
   }
 
@@ -958,6 +1174,9 @@ export class DispatchTerminalComponent {
         next: (res) => {
           this.isSavingVersion.set(false);
           if (res?.version) {
+            try {
+              sessionStorage.removeItem(`pa:draft:${job.id}:${this.activeDocumentTab()}:${this.tailoredApplicationLang()}`);
+            } catch {}
             this.documentVersions.update((list) => [res.version, ...list]);
             this.activeDocumentVersion.set(res.version.version);
             this.successBanner.set(`✓ Versión v${res.version.version} guardada y cacheada en R2.`);

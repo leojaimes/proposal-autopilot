@@ -102,4 +102,56 @@ export class DocumentVersionService {
     const buffer = await this.storage.getBuffer(record.r2PdfKey);
     return buffer ? { record, buffer } : null;
   }
+
+  public async getOrBackfillVersionPdf(input: {
+    tenantId: string;
+    jobPostId: string;
+    positioningProfileId: string;
+    docType: string;
+    lang: 'en' | 'es';
+    version: number;
+    renderFallback: () => Promise<Buffer>;
+  }): Promise<{ record: any; buffer: Buffer; cacheStatus: 'HIT' | 'MISS' } | null> {
+    const record = await (this.prisma as any).documentVersion.findFirst({
+      where: {
+        tenantId: input.tenantId,
+        jobPostId: input.jobPostId,
+        positioningProfileId: input.positioningProfileId,
+        docType: input.docType,
+        lang: input.lang,
+        version: input.version,
+      },
+    });
+    if (!record) return null;
+
+    if (record.r2PdfKey && this.storage.isConfigured()) {
+      const cached = await this.storage.getBuffer(record.r2PdfKey);
+      if (cached) {
+        return { record, buffer: cached, cacheStatus: 'HIT' };
+      }
+    }
+
+    const buffer = await input.renderFallback();
+    if (this.storage.isConfigured()) {
+      const key =
+        record.r2PdfKey ||
+        buildR2DocumentKey({
+          tenantId: input.tenantId,
+          jobId: input.jobPostId,
+          profileId: input.positioningProfileId,
+          docType: input.docType,
+          version: input.version,
+          lang: input.lang,
+          ext: 'pdf',
+        });
+      await this.storage.putBuffer(key, buffer, 'application/pdf');
+      await (this.prisma as any).documentVersion.update({
+        where: { id: record.id },
+        data: { r2PdfKey: key },
+      });
+      record.r2PdfKey = key;
+    }
+
+    return { record, buffer, cacheStatus: 'MISS' };
+  }
 }

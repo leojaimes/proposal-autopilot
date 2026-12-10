@@ -59,7 +59,7 @@
       </div>
 
       <!-- Lead Cards List -->
-      <div class="flex-1 overflow-y-auto divide-y divide-border-subtle/30 p-2 space-y-1">
+      <div #jobListScroll (scroll)="onContainerScroll('list', jobListScroll)" class="flex-1 overflow-y-auto divide-y divide-border-subtle/30 p-2 space-y-1">
         @if (report.isLoading() || (report.isScrapingInProgress() && report.jobs().length === 0)) {
           <!-- GHOST SKELETONS SHIMMER -->
           <div class="p-2 text-center text-[11px] font-mono font-bold text-cyan-400 bg-cyan-500/10 rounded-xl border border-cyan-500/20 mb-2 animate-pulse flex items-center justify-center gap-1.5">
@@ -854,27 +854,27 @@
                 </div>
 
                 <div class="flex items-center gap-1 bg-[#171b26] p-1 rounded-xl border border-white/[0.08] overflow-x-auto">
-                  <button type="button" (click)="activeDocumentTab.set('job_description')"
+                  <button type="button" (click)="switchDocumentTab('job_description')"
                           [ngClass]="activeDocumentTab() === 'job_description' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
                           class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
                     Vacante
                   </button>
-                  <button type="button" (click)="activeDocumentTab.set('technical')"
+                  <button type="button" (click)="switchDocumentTab('technical')"
                           [ngClass]="activeDocumentTab() === 'technical' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
                           class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
                     Propuesta Técnica
                   </button>
-                  <button type="button" (click)="activeDocumentTab.set('ats_cv')"
+                  <button type="button" (click)="switchDocumentTab('ats_cv')"
                           [ngClass]="activeDocumentTab() === 'ats_cv' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
                           class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
                     CV Adaptado (ATS)
                   </button>
-                  <button type="button" (click)="activeDocumentTab.set('ats_letter')"
+                  <button type="button" (click)="switchDocumentTab('ats_letter')"
                           [ngClass]="activeDocumentTab() === 'ats_letter' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
                           class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
                     Carta Gemela (ATS)
                   </button>
-                  <button type="button" (click)="activeDocumentTab.set('roadmap')"
+                  <button type="button" (click)="switchDocumentTab('roadmap')"
                           [ngClass]="activeDocumentTab() === 'roadmap' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-content-muted hover:text-white'"
                           class="px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer whitespace-nowrap">
                     Roadmap
@@ -903,8 +903,8 @@
                 </div>
               </div>
 
-              <div class="flex-1 overflow-y-auto p-6 sm:p-10">
-                <div class="max-w-4xl mx-auto space-y-6">
+              <div #studioScroll (scroll)="onContainerScroll('studio', studioScroll)" class="flex-1 overflow-y-auto p-6 sm:p-10">
+                <div class="max-w-[816px] mx-auto space-y-6">
                   @if (showTemplateCustomizer()) {
                     <div class="p-5 rounded-2xl bg-[#0f131d] border border-cyan-500/30 space-y-4">
                       <div class="flex items-center justify-between">
@@ -1061,7 +1061,7 @@
                           <span>Renderizando PDF vectorial...</span>
                         </div>
                       } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'technical') {
-                        <iframe [src]="pdfPreviewUrl()" title="Propuesta Técnica PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                        <iframe [src]="pdfPreviewUrl()" title="Propuesta Técnica PDF Preview" class="w-full h-[82vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
                       }
                       <app-document-studio-sheet
                         [brandKit]="brandKit()"
@@ -1139,11 +1139,18 @@
                       </div>
                     } @else if (current.tailoredCoverLetter) {
                       @if (current.tailoredChanges && current.tailoredChanges.length > 0) {
-                        <div class="flex flex-wrap gap-1.5">
-                          @for (change of current.tailoredChanges; track change) {
-                            <span class="px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] text-content-secondary">✓ {{ change }}</span>
-                          }
-                        </div>
+                        <details class="group rounded-lg bg-white/[0.03] border border-white/[0.08] px-3 py-1.5">
+                          <summary class="cursor-pointer list-none flex items-center justify-between text-[11px] font-medium text-emerald-300/90 select-none">
+                            <span>✓ {{ current.tailoredChanges.length }} mejoras aplicadas al CV</span>
+                            <span class="text-[10px] text-content-muted group-open:hidden">Ver detalle ▾</span>
+                            <span class="text-[10px] text-content-muted hidden group-open:inline">Ocultar ▴</span>
+                          </summary>
+                          <div class="flex flex-wrap gap-1.5 pt-2 pb-1">
+                            @for (change of current.tailoredChanges; track change) {
+                              <span class="px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] text-content-secondary">✓ {{ change }}</span>
+                            }
+                          </div>
+                        </details>
                       }
                       @if (isLoadingPdfPreview()) {
                         <div class="h-80 rounded-2xl border border-cyan-500/30 bg-[#0f131d] flex items-center justify-center gap-2.5 text-xs font-mono text-cyan-300">
@@ -1154,7 +1161,7 @@
                           <span>Renderizando PDF vectorial...</span>
                         </div>
                       } @else if (pdfPreviewUrl() && pdfPreviewDocType() === 'cv') {
-                        <iframe [src]="pdfPreviewUrl()" title="CV PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                        <iframe [src]="pdfPreviewUrl()" title="CV PDF Preview" class="w-full h-[82vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
                       } @else {
                         <div class="p-8 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-xs text-content-muted text-center">
                           Pulsa <strong>"Previsualizar PDF"</strong> para inspeccionar el CV generado en esta vista limpia.
@@ -1244,7 +1251,7 @@
                         (saveVersion)="onSaveDocumentVersion($event)">
                       </app-document-studio-sheet>
                       @if (pdfPreviewUrl() && pdfPreviewDocType() === 'cover_letter') {
-                        <iframe [src]="pdfPreviewUrl()" title="Cover Letter PDF Preview" class="w-full h-[70vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
+                        <iframe [src]="pdfPreviewUrl()" title="Cover Letter PDF Preview" class="w-full h-[82vh] rounded-2xl bg-white border border-white/[0.1]"></iframe>
                       }
                     } @else {
                       <div class="p-10 rounded-2xl bg-[#0f131d] border border-white/[0.08] text-xs text-content-muted text-center">

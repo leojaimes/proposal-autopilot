@@ -556,6 +556,19 @@ export class ReportService {
     return this.http.get<{ versions: Array<{ id: string; version: number; sectionsJson: Record<string, string>; r2PdfKey?: string }> }>(url);
   }
 
+  public fetchVersionPdfBlob(
+    jobId: string,
+    version: number,
+    docType: 'technical_proposal' | 'ats_cv' | 'ats_letter',
+    lang: 'en' | 'es' = 'en',
+  ) {
+    const personaName = this.pipeline.activeProfile()?.name || '';
+    const url = personaName
+      ? `${this.baseUrl}/jobs/${jobId}/versions/${version}/pdf?docType=${docType}&lang=${lang}&personaName=${encodeURIComponent(personaName)}`
+      : `${this.baseUrl}/jobs/${jobId}/versions/${version}/pdf?docType=${docType}&lang=${lang}`;
+    return this.http.get(url, { responseType: 'blob' });
+  }
+
   public saveDocumentVersion(
     jobId: string,
     payload: {
