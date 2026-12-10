@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { ApifyJobAdapter } from '../adapters/apify-job.adapter';
-import { buildRefreshMergeOutcome, matchRefreshItemsToCandidates, selectUpworkRefreshCandidates } from './upwork-selective-refresh';
+import { buildRefreshMergeOutcome, extractUpworkNumericJobIdFromUrl, matchRefreshItemsToCandidates, selectUpworkRefreshCandidates } from './upwork-selective-refresh';
 
 test('selects up to max 10 active <=48h HIGH/MEDIUM 18-19 digit candidates absent from batch, handles invalid _lastObservedAt without NaN, and prioritizes stalest decision-zone jobs', () => {
   const now = new Date('2026-12-05T18:00:00.000Z');
@@ -93,4 +93,23 @@ test('updates proposalsCount from detail fixture, preserves prior known fields o
   assert.equal((privOut.jobUpdateData as any).proposalsCount, 8);
   assert.equal((privOut.jobUpdateData as any).proposalsCountKnown, true);
   assert.equal((privOut.jobUpdateData as any).isPaymentVerified, true);
+});
+
+test('extracts 18-19 digit Upwork job ID from ~02 Upwork URLs', () => {
+  assert.equal(
+    extractUpworkNumericJobIdFromUrl('https://www.upwork.com/jobs/~022128260491415618194'),
+    '2128260491415618194',
+  );
+  assert.equal(
+    extractUpworkNumericJobIdFromUrl('https://www.upwork.com/freelance-jobs/apply/Senior-AI-Engineer_~022128260491415618194/?referrer_url_path=/nx/search/jobs'),
+    '2128260491415618194',
+  );
+});
+
+test('returns null when URL is not a numeric ~02 Upwork job URL', () => {
+  assert.equal(extractUpworkNumericJobIdFromUrl(''), null);
+  assert.equal(extractUpworkNumericJobIdFromUrl('https://www.linkedin.com/jobs/view/401928374'), null);
+  assert.equal(extractUpworkNumericJobIdFromUrl('https://www.upwork.com/jobs/~01abcdef1234567890'), null);
+  assert.equal(extractUpworkNumericJobIdFromUrl('https://www.upwork.com/nx/search/jobs/?q=react'), null);
+  assert.equal(extractUpworkNumericJobIdFromUrl('https://example.com/jobs/~022128260491415618194'), null);
 });

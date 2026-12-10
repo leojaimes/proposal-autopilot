@@ -659,3 +659,112 @@ test('reprocessExistingJobs uses platform-specific adapter and produces identica
   assert.equal(persisted.fitTier, expectedScrapingOutput.fitTier);
   assert.equal(persisted.capReason, expectedScrapingOutput.capReason);
 });
+
+test('scrapes Upwork job by URL via Apify, normalizes, scores with active profile, and persists jobPost with fitEvaluation and proposal', async () => {
+  let apifyIds: string[] = [];
+  let upsertedJob: any = null;
+  let upsertedEval: any = null;
+  let upsertedProposal: any = null;
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    logger: { log: () => {}, warn: () => {} },
+    tenantContext: { getTenantId: () => 'tenant-1' },
+    resolveActiveProfile: async () => ({ id: 'prof-1', personaName: 'AI Architect', coreRoles: ['ai engineer'], hybridRoles: [], tangentialRoles: [], excludedRoles: [], searchKeywords: ['ai'], weightSkill: 40, weightAi: 30, weightClient: 20, weightRecency: 10 }),
+    apifyService: {
+      runUpworkUpdateByIdsWithMeta: async (ids: string[]) => {
+        apifyIds = ids;
+        return {
+          runId: 'run-import-1',
+          usageTotalUsd: 0.001,
+          items: [{ upwork_job_id: '2128260491415618194', type: 'detail', title: 'Senior AI Engineer', job_detail: 'Build LangGraph agents', publish_time: new Date().toISOString(), isPaymentMethodVerified: true }],
+        };
+      },
+    },
+    apifyAdapter: {
+      normalizeRaw: (raw: any) => ({
+        externalId: raw.upwork_job_id, title: raw.title, description: raw.job_detail, companyName: 'Upwork Client',
+        budgetType: 'HOURLY', budgetFixed: null, hourlyMin: 60, hourlyMax: 90, clientCountry: 'United States',
+        clientRating: 5, clientTotalSpend: 50000, proposalsCount: 5, proposalsCountKnown: true,
+        isPaymentVerified: true, paymentVerificationKnown: true, jobUrl: 'https://www.upwork.com/jobs/~022128260491415618194',
+        postedAt: new Date(), postedAtKnown: true, skills: ['Python', 'LangGraph'], rawPayload: raw,
+      }),
+    },
+    fitCalculator: new FitCalculatorService(new RoleClassifierService()),
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: { upsert: async (args: any) => { upsertedJob = { id: 'job-imported-1', ...args.create }; return upsertedJob; } },
+      fitEvaluation: { upsert: async (args: any) => { upsertedEval = args.create; return upsertedEval; } },
+      proposal: { upsert: async (args: any) => { upsertedProposal = args.create; return upsertedProposal; } },
+    },
+  }) as any;
+
+  const result = await controller.importUpworkJobByUrl({ url: 'https://www.upwork.com/jobs/~022128260491415618194' });
+  assert.deepEqual(apifyIds, ['2128260491415618194']);
+  assert.equal(upsertedJob.externalUpworkId, '2128260491415618194');
+  assert.equal(upsertedJob.rawApifyPayload._platform, 'UPWORK');
+  assert.ok(typeof upsertedEval.overallScore === 'number');
+  assert.equal(upsertedProposal.jobPostId, 'job-imported-1');
+  assert.equal(result.success, true);
+  assert.equal(result.jobPost.id, 'job-imported-1');
+});
+
+test('marks imported Upwork job as priority in rawApifyPayload without altering its real fit score', async () => {
+  let upsertedJob: any = null;
+  let upsertedEval: any = null;
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    logger: { log: () => {}, warn: () => {} },
+    tenantContext: { getTenantId: () => 'tenant-1' },
+    resolveActiveProfile: async () => ({ id: 'prof-1', personaName: 'AI Architect', coreRoles: [], hybridRoles: [], tangentialRoles: [], excludedRoles: [], searchKeywords: [], weightSkill: 40, weightAi: 30, weightClient: 20, weightRecency: 10 }),
+    apifyService: {
+      runUpworkUpdateByIdsWithMeta: async () => ({
+        runId: 'run-2',
+        usageTotalUsd: 0.001,
+        items: [{ upwork_job_id: '2128260491415618194', type: 'detail', title: 'WordPress Basic Site', job_detail: 'Simple blog setup', publish_time: new Date().toISOString(), isPaymentMethodVerified: false }],
+      }),
+    },
+    apifyAdapter: {
+      normalizeRaw: (raw: any) => ({
+        externalId: raw.upwork_job_id, title: raw.title, description: raw.job_detail, companyName: 'Client',
+        budgetType: 'FIXED', budgetFixed: 200, hourlyMin: null, hourlyMax: null, clientCountry: 'India',
+        clientRating: 0, clientTotalSpend: 0, proposalsCount: 20, proposalsCountKnown: true,
+        isPaymentVerified: false, paymentVerificationKnown: true, jobUrl: 'https://www.upwork.com/jobs/~022128260491415618194',
+        postedAt: new Date(), postedAtKnown: true, skills: ['WordPress'], rawPayload: raw,
+      }),
+    },
+    fitCalculator: new FitCalculatorService(new RoleClassifierService()),
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: { upsert: async (args: any) => { upsertedJob = { id: 'job-low-1', ...args.create }; return upsertedJob; } },
+      fitEvaluation: { upsert: async (args: any) => { upsertedEval = args.create; return upsertedEval; } },
+      proposal: { upsert: async (args: any) => args.create },
+    },
+  }) as any;
+
+  await controller.importUpworkJobByUrl({ url: 'https://www.upwork.com/jobs/~022128260491415618194' });
+  assert.equal(upsertedJob.rawApifyPayload._isPriority, true);
+  assert.ok(upsertedEval.overallScore < 100);
+});
+
+test('orders priority jobs first in getDailyReport regardless of fitScore while keeping real fitScore', async () => {
+  const now = new Date();
+  const baseEval = { fitTier: 'HIGH', strategicLane: 'CORE_AI_UX', normalizedRole: 'AI', skillScore: 80, aiFeasibilityScore: 80, clientQualityScore: 80, recencyScore: 80, isCapped: false, capReason: null, detectedGaps: null, suggestedProofStory: null, status: 'NEEDS_REVIEW' };
+  const baseJob = { description: 'Desc', budgetType: 'NOT_SHOWN', budgetFixed: null, hourlyMin: null, hourlyMax: null, clientCountry: 'United States', clientRating: 4.9, clientTotalSpend: 10000, proposalsCount: 3, proposalsCountKnown: true, isPaymentVerified: true, postedAt: now, createdAt: now, status: 'NEEDS_REVIEW', proposals: [] };
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    tenantContext: { getTenantId: () => 't-1' },
+    resolveActiveProfile: async () => null,
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: {
+        findMany: async () => [
+          { ...baseJob, id: 'normal-95', title: 'High Fit Normal', jobUrl: 'https://www.upwork.com/jobs/~95', externalUpworkId: '~95', rawApifyPayload: {}, fitEvaluations: [{ ...baseEval, overallScore: 95 }] },
+          { ...baseJob, id: 'priority-42', title: 'Imported Priority', jobUrl: 'https://www.upwork.com/jobs/~42', externalUpworkId: '~42', rawApifyPayload: { _isPriority: true }, fitEvaluations: [{ ...baseEval, overallScore: 42, fitTier: 'LOW' }] },
+        ],
+      },
+    },
+  }) as ScrapingController;
+
+  const report = await controller.getDailyReport();
+  assert.equal(report[0].id, 'priority-42');
+  assert.equal((report[0] as any).isPriority, true);
+  assert.equal(report[0].fitScore, 42);
+  assert.equal(report[1].id, 'normal-95');
+});

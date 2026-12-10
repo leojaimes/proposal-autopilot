@@ -139,3 +139,15 @@ export function buildRefreshMergeOutcome(
     },
   };
 }
+
+/** Extrae el ID numérico de 18-19 dígitos de una URL de vacante de Upwork (~02...). */
+export function extractUpworkNumericJobIdFromUrl(url: string): string | null {
+  try {
+    const parsed = new URL(String(url || '').trim());
+    if (parsed.hostname !== 'upwork.com' && !parsed.hostname.endsWith('.upwork.com')) return null;
+    const match = parsed.pathname.match(/~0?2(\d{18,19})(?:\/|$)/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
