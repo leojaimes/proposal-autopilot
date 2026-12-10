@@ -46,6 +46,7 @@ export interface JobReportItem {
   isCapped?: boolean;
   capReason?: string | null;
   platform?: 'UPWORK' | 'LINKEDIN';
+  isPriority?: boolean;
   companyName?: string | null;
   directApplyUrl?: string | null;
   drivers?: (DecisionFactor | string)[];

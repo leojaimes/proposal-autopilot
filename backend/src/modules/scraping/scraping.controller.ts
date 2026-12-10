@@ -2713,6 +2713,7 @@ isActive: true,
         drivers,
         drags,
         platform: resolveJobPlatform(job),
+        isPriority: Boolean((job.rawApifyPayload as any)?._isPriority),
         companyName: (job.rawApifyPayload as any)?.companyName || null,
         directApplyUrl: (job.rawApifyPayload as any)?.applyUrl || job.jobUrl,
       };
@@ -2725,6 +2726,8 @@ isActive: true,
       return !inactiveStatus && ageMs <= 7 * 24 * 3600 * 1000;
     };
     let result = mapped.sort((a, b) => {
+      const priorityDiff = Number(Boolean(b.isPriority)) - Number(Boolean(a.isPriority));
+      if (priorityDiff !== 0) return priorityDiff;
       const activeDiff = Number(isActiveListing(b)) - Number(isActiveListing(a));
       if (activeDiff !== 0) return activeDiff;
       return (b.fitScore || 0) - (a.fitScore || 0);

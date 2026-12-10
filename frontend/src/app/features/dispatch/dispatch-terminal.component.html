@@ -107,6 +107,12 @@
                   {{ job.fitScore }} {{ job.fitLabel }} Fit
                 </span>
 
+                @if (job.isPriority) {
+                  <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono font-bold text-[10px] bg-violet-500/20 text-violet-300 border border-violet-500/40">
+                    ★ Prioritario
+                  </span>
+                }
+
                 @if (job.status === 'Approved') {
                   <span class="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.2 rounded font-semibold">
                     {{ 'terminal.status_approved' | translate }}

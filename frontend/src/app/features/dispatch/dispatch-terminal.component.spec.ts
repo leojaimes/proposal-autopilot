@@ -172,4 +172,39 @@ describe('DispatchTerminalComponent.getClientBadge', () => {
     expect(refreshed).toBeTrue();
     expect(isModalOpen.value).toBeFalse();
   });
+
+  it('orders priority jobs first in filteredJobs and renders priority badge without hiding real fitScore', () => {
+    const highNormal: JobReportItem = { ...baseJob, id: 'normal-95', fitScore: 95, fitLabel: 'High', isPriority: false };
+    const lowPriority: JobReportItem = { ...baseJob, id: 'priority-42', fitScore: 42, fitLabel: 'Low', isPriority: true };
+    const sorted = (DispatchTerminalComponent as any).sortJobsWithPriority([highNormal, lowPriority]);
+    expect(sorted[0].id).toBe('priority-42');
+    expect(sorted[0].fitScore).toBe(42);
+    expect(sorted[0].isPriority).toBeTrue();
+    expect(sorted[1].id).toBe('normal-95');
+  });
+
+  it('keeps Upwork import modal open and displays server error message when import fails', () => {
+    const isModalOpen = Object.assign(() => true, { value: true, set(v: boolean) { this.value = v; } });
+    const importUrl = Object.assign(() => 'https://www.upwork.com/jobs/~bad', { value: 'https://www.upwork.com/jobs/~bad', set(v: string) { this.value = v; } });
+    const isImporting = Object.assign(() => false, { value: false, set(v: boolean) { this.value = v; } });
+    const importError = Object.assign(() => '', { value: '', set(v: string) { this.value = v; } });
+
+    const mockCtx: any = {
+      isUpworkImportModalOpen: isModalOpen,
+      upworkImportUrl: importUrl,
+      isImportingUpworkUrl: isImporting,
+      upworkImportError: importError,
+      report: {
+        importUpworkJobByUrl: () => ({
+          subscribe: ({ error }: any) => error({ error: { message: 'URL de Upwork inválida. Debe contener un ID numérico (~02...).' } }),
+        }),
+        refresh: () => {},
+      },
+    };
+
+    (DispatchTerminalComponent.prototype as any).submitUpworkImport.call(mockCtx);
+    expect(isModalOpen.value).toBeTrue();
+    expect(isImporting.value).toBeFalse();
+    expect(importError.value).toContain('URL de Upwork inválida');
+  });
 });

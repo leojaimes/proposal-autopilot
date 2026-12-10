@@ -37,6 +37,7 @@ test('returns shared market evidence independently of tenant snapshots', async (
     resolveActiveProfile: async () => null,
     marketTrendCalculator: { calculate: () => new Map() },
     marketRadarOperations: { getHealth: async () => ({ latestSnapshotAsOf: null, latestCompletedScrapeAt: null }) },
+    marketRadarMatrix: { calculateMatrix: async () => [] },
     prisma: {
       marketCategorySnapshot: { findMany: async () => [] },
       marketRadarDecision: { findMany: async () => [] },
@@ -767,4 +768,55 @@ test('orders priority jobs first in getDailyReport regardless of fitScore while 
   assert.equal((report[0] as any).isPriority, true);
   assert.equal(report[0].fitScore, 42);
   assert.equal(report[1].id, 'normal-95');
+});
+
+test('rejects invalid Upwork URLs with BadRequestException and unavailable listings with NotFoundException', async () => {
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    tenantContext: { getTenantId: () => 't-1' },
+    apifyService: {
+      runUpworkUpdateByIdsWithMeta: async () => ({ runId: 'run-nf', usageTotalUsd: 0, items: [{ id: 0, upwork_job_id: '2128260491415618194', type: 'not found' }] }),
+    },
+  }) as any;
+
+  await assert.rejects(() => controller.importUpworkJobByUrl({ url: 'https://linkedin.com/jobs/view/123' }), /URL de Upwork inválida/);
+  await assert.rejects(() => controller.importUpworkJobByUrl({ url: 'https://www.upwork.com/jobs/~022128260491415618194' }), /No se pudo obtener la vacante/);
+});
+
+test('updates existing jobPost as priority without duplicating when importing an already-saved Upwork URL', async () => {
+  let upsertArgs: any = null;
+  const controller = Object.assign(Object.create(ScrapingController.prototype), {
+    logger: { log: () => {}, warn: () => {} },
+    tenantContext: { getTenantId: () => 't-1' },
+    resolveActiveProfile: async () => null,
+    apifyService: {
+      runUpworkUpdateByIdsWithMeta: async () => ({
+        runId: 'run-dup', usageTotalUsd: 0.001,
+        items: [{ upwork_job_id: '2128260491415618194', type: 'detail', title: 'Existing Job', job_detail: 'Updated desc', publish_time: new Date().toISOString() }],
+      }),
+    },
+    apifyAdapter: {
+      normalizeRaw: (raw: any) => ({
+        externalId: raw.upwork_job_id, title: raw.title, description: raw.job_detail, companyName: 'Client',
+        budgetType: 'NOT_SHOWN', budgetFixed: null, hourlyMin: null, hourlyMax: null, clientCountry: 'US',
+        clientRating: 5, clientTotalSpend: 1000, proposalsCount: 2, proposalsCountKnown: true,
+        isPaymentVerified: true, paymentVerificationKnown: true, jobUrl: 'https://www.upwork.com/jobs/~022128260491415618194',
+        postedAt: new Date(), postedAtKnown: true, skills: [], rawPayload: raw,
+      }),
+    },
+    fitCalculator: new FitCalculatorService(new RoleClassifierService()),
+    prisma: {
+      scrapeConfig: { findFirst: async () => null },
+      jobPost: {
+        upsert: async (args: any) => {
+          upsertArgs = args;
+          return { id: 'existing-id-1', ...args.update };
+        },
+      },
+    },
+  }) as any;
+
+  const res = await controller.importUpworkJobByUrl({ url: 'https://www.upwork.com/jobs/~022128260491415618194' });
+  assert.deepEqual(upsertArgs.where.uq_tenant_external_job, { tenantId: 't-1', externalUpworkId: '2128260491415618194' });
+  assert.equal(upsertArgs.update.rawApifyPayload._isPriority, true);
+  assert.equal(res.jobPost.id, 'existing-id-1');
 });

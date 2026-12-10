@@ -143,6 +143,10 @@ export class DispatchTerminalComponent {
     this.report.filteredJobs().filter(j => j.fitLabel === 'Low').length
   );
 
+  public static sortJobsWithPriority(list: JobReportItem[]): JobReportItem[] {
+    return [...list].sort((a, b) => Number(Boolean(b.isPriority)) - Number(Boolean(a.isPriority)));
+  }
+
   public readonly filteredJobs = computed(() => {
     let list = this.report.filteredJobs();
     const tier = this.selectedTier();
@@ -158,7 +162,7 @@ export class DispatchTerminalComponent {
         (j.companyName && j.companyName.toLowerCase().includes(q))
       );
     }
-    return list;
+    return DispatchTerminalComponent.sortJobsWithPriority(list);
   });
 
   // Pagination Signals (Cabina de Despacho)
